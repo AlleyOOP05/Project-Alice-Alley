@@ -22,6 +22,9 @@
 
 namespace ui {
 
+std::unique_ptr<element_base> make_classic_population_window(sys::state& state); // AlleyDOD
+
+
 class topbar_nation_name : public generic_name_text<dcon::nation_id> {
 public:
 	tooltip_behavior has_tooltip(sys::state& state) noexcept override {
@@ -2150,7 +2153,7 @@ public:
 		} else if(name == "topbarbutton_pops") {
 			auto btn = make_element_by_type<topbar_population_view_button>(state, id);
 			// AlleyDOD build: use the classic Victoria 2 population screen
-			auto tab = make_element_by_type<population_window>(state, "country_pop");
+			auto tab = make_classic_population_window(state);
 			//auto tab = alice_ui::make_demographicswindow_main(state);
 			tab->set_visible(state, false);
 			btn->topbar_subwindow = tab.get();

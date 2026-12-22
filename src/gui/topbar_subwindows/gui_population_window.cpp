@@ -6,7 +6,6 @@
 
 namespace ui {
 
-/*
 void pop_national_focus_button::button_action(sys::state& state) noexcept {
 	if(parent) {
 		Cyto::Any payload = dcon::state_instance_id{};
@@ -19,6 +18,13 @@ void pop_national_focus_button::button_action(sys::state& state) noexcept {
 		pop_window->move_child_to_front(pop_window->nf_win);
 		pop_window->impl_on_update(state);
 	}
-}*/
+}
 
 } // namespace ui
+
+namespace ui {
+// AlleyDOD build: classic Victoria 2 population screen
+std::unique_ptr<element_base> make_classic_population_window(sys::state& state) {
+	return make_element_by_type<population_window>(state, "country_pop");
+}
+}
