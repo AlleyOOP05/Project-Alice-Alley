@@ -23,6 +23,8 @@
 namespace ui {
 
 std::unique_ptr<element_base> make_classic_population_window(sys::state& state); // AlleyDOD
+std::unique_ptr<element_base> make_classic_budget_window(sys::state& state); // AlleyDOD
+std::unique_ptr<element_base> make_classic_trade_window(sys::state& state); // AlleyDOD
 
 
 class topbar_nation_name : public generic_name_text<dcon::nation_id> {
@@ -2127,8 +2129,9 @@ public:
 		} else if(name == "topbarbutton_budget") {
 			auto btn = make_element_by_type<topbar_budget_tab_button>(state, id);
 
-			//auto tab = make_element_by_type<budget_window>(state, "country_budget");
-			auto tab = alice_ui::make_budgetwindow_main(state);
+			// AlleyDOD build: classic Victoria 2 budget screen
+			auto tab = make_classic_budget_window(state);
+			//auto tab = alice_ui::make_budgetwindow_main(state);
 			tab->set_visible(state, false);
 			btn->topbar_subwindow = tab.get();
 			state.ui_state.root->add_child_to_back(std::move(tab));
@@ -2164,8 +2167,9 @@ public:
 		} else if(name == "topbarbutton_trade") {
 			auto btn = make_element_by_type<topbar_trade_tab_button>(state, id);
 
-			//auto tab = make_element_by_type<trade_window>(state, "alice_country_trade");
-			auto tab = alice_ui::make_trade_dashboard_main(state);
+			// AlleyDOD build: classic Victoria 2 trade screen
+			auto tab = make_classic_trade_window(state);
+			//auto tab = alice_ui::make_trade_dashboard_main(state);
 			tab->set_visible(state, false);
 			btn->topbar_subwindow = tab.get();
 

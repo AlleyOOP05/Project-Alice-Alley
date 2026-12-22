@@ -1,4 +1,6 @@
 #include "gui_population_window.hpp"
+#include "gui_budget_window.hpp" // AlleyDOD
+#include "gui_trade_window.hpp" // AlleyDOD
 #include "demographics.hpp"
 #include "gui_modifier_tooltips.hpp"
 #include "gui_trigger_tooltips.hpp"
@@ -26,5 +28,15 @@ namespace ui {
 // AlleyDOD build: classic Victoria 2 population screen
 std::unique_ptr<element_base> make_classic_population_window(sys::state& state) {
 	return make_element_by_type<population_window>(state, "country_pop");
+}
+}
+
+namespace ui {
+// AlleyDOD build: classic Victoria 2 budget and trade screens
+std::unique_ptr<element_base> make_classic_budget_window(sys::state& state) {
+	return make_element_by_type<budget_window>(state, "country_budget");
+}
+std::unique_ptr<element_base> make_classic_trade_window(sys::state& state) {
+	return make_element_by_type<trade_window>(state, "alice_country_trade");
 }
 }
