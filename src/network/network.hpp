@@ -2,6 +2,7 @@
 
 #include <array>
 #include <string>
+#include <map> // AlleyDOD MP: rejoin roster
 #ifdef _WIN64 // WINDOWS
 #define _WINSOCK_DEPRECATED_NO_WARNINGS 1
 #ifndef WINSOCK2_IMPORTED
@@ -61,6 +62,7 @@ struct client_data {
 	size_t save_stream_offset = 0;
 	size_t save_stream_size = 0;
 	bool handshake = true;
+	bool is_oos = false; // AlleyDOD MP: client reported out-of-sync and has not been resynced yet
 
 	bool is_banned(sys::state& state) const;
 	inline bool is_active() const {
@@ -97,6 +99,8 @@ struct network_state {
 	bool reported_oos = false; // has oos been reported to host yet?
 	bool handshake = true; // if in handshake mode -> send handshake data
 	bool finished = false; //game can run after disconnection but only to show error messages
+	std::atomic<bool> resync_requested = false; // AlleyDOD MP: set by the host UI, handled on the network/game thread
+	std::map<std::string, dcon::nation_id> player_nations; // AlleyDOD MP: host only, nickname -> last nation played this session
 
 	network_state() : outgoing_commands(1024) {}
 	~network_state() {}
@@ -111,6 +115,9 @@ void switch_player(sys::state& state, dcon::nation_id new_n, dcon::nation_id old
 void write_network_save(sys::state& state);
 void broadcast_save_to_clients(sys::state& state, command::payload& c, uint8_t const* buffer, uint32_t length, sys::checksum_key const& k);
 void broadcast_to_clients(sys::state& state, command::payload& c);
+void clear_socket(sys::state& state, client_data& client); // AlleyDOD MP:
+bool any_player_oos(sys::state& state); // AlleyDOD MP:
+void full_reset_after_oos(sys::state& state); // AlleyDOD MP:
 
 class port_forwarder {
 private:

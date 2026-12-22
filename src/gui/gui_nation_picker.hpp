@@ -230,6 +230,8 @@ public:
 				c.source = state.local_player_nation;
 				c.data.notify_save_loaded.target = dcon::nation_id{};
 				network::broadcast_save_to_clients(state, c, state.network_state.current_save_buffer.get(), state.network_state.current_save_length, state.network_state.current_save_checksum);
+				for(auto& client : state.network_state.clients)
+					client.is_oos = false; // AlleyDOD MP: everybody gets the newly loaded save
 			} else {
 				state.fill_unsaved_data();
 			}

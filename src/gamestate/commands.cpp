@@ -4661,6 +4661,14 @@ void execute_notify_player_oos(sys::state& state, dcon::nation_id source) {
 	state.actual_game_speed = 0; //pause host immediately
 	state.debug_save_oos_dump();
 
+	// AlleyDOD MP: remember who is out of sync so the host can resync them
+	if(state.network_mode == sys::network_mode_type::host) {
+		for(auto& client : state.network_state.clients) {
+			if(client.is_active() && client.playing_as == source)
+				client.is_oos = true;
+		}
+	}
+
 	ui::chat_message m{};
 	m.source = source;
 	text::substitution_map sub{};

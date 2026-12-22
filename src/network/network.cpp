@@ -475,23 +475,65 @@ static socket_t socket_init_client(bool& as_v6, struct sockaddr_storage& client_
 // non-platform specific
 //
 
+// AlleyDOD MP: identity used to give a reconnecting player their nation back. Empty for unnamed players.
+static std::string nickname_key(sys::player_name const& name) {
+	size_t len = 0;
+	while(len < sizeof(name.data) && name.data[len] != '\0')
+		++len;
+	return std::string(name.data, name.data + len);
+}
+
 static dcon::nation_id get_temp_nation(sys::state& state) {
 	// give the client a "joining" nation, basically a temporal nation choosen
 	// "randomly" that is tied to the client iself
-	for(auto n : state.nations_by_rank)
-		if(!state.world.nation_get_is_player_controlled(n) && state.world.nation_get_owned_province_count(n) > 0) {
-			bool is_taken = false;
-			for(auto& client : state.network_state.clients) {
-				if(client.playing_as == n) {
-					is_taken = true;
-					break;
+	// AlleyDOD MP: first pass avoids nations remembered for a player, second pass allows them
+	for(int pass = 0; pass < 2; ++pass) {
+		for(auto n : state.nations_by_rank)
+			if(!state.world.nation_get_is_player_controlled(n) && state.world.nation_get_owned_province_count(n) > 0 && n != state.local_player_nation) {
+				bool is_taken = false;
+				for(auto& client : state.network_state.clients) {
+					if(client.playing_as == n) {
+						is_taken = true;
+						break;
+					}
+				}
+				if(pass == 0) {
+					for(auto const& entry : state.network_state.player_nations) {
+						if(entry.second == n) {
+							is_taken = true;
+							break;
+						}
+					}
+				}
+				if(!is_taken) {
+					return n;
 				}
 			}
-			if(!is_taken) {
-				return n;
+	}
+	return dcon::nation_id{ };
+}
+
+// AlleyDOD MP: a player who was already in this session gets their nation back, if it still exists and nobody holds it
+static dcon::nation_id choose_nation_for_player(sys::state& state, sys::player_name const& name) {
+	auto key = nickname_key(name);
+	if(!key.empty()) {
+		auto it = state.network_state.player_nations.find(key);
+		if(it != state.network_state.player_nations.end()) {
+			auto n = it->second;
+			if(n && n != state.local_player_nation && state.world.nation_get_owned_province_count(n) > 0) {
+				bool is_taken = false;
+				for(auto& client : state.network_state.clients) {
+					if(client.is_active() && client.playing_as == n) {
+						is_taken = true;
+						break;
+					}
+				}
+				if(!is_taken)
+					return n;
 			}
 		}
-	return dcon::nation_id{ };
+	}
+	return get_temp_nation(state);
 }
 
 void init(sys::state& state) {
@@ -512,6 +554,18 @@ void init(sys::state& state) {
 		state.network_state.socket_fd = socket_init_client(state.network_state.as_v6, state.network_state.address, state.network_state.ip_address.c_str());
 	}
 
+	// AlleyDOD MP: reset per-session bookkeeping
+	state.network_state.player_nations.clear();
+	state.network_state.resync_requested.store(false);
+
+	// AlleyDOD MP: the client introduces itself first, so the host knows the nickname before assigning a nation
+	if(state.network_mode == sys::network_mode_type::client) {
+		client_handshake_data hshake;
+		hshake.nickname = state.network_state.nickname;
+		std::memcpy(hshake.password, state.network_state.password, sizeof(hshake.password));
+		socket_add_to_send_queue(state.network_state.send_buffer, &hshake, sizeof(hshake));
+	}
+
 	// Host must have an already selected nation, to prevent issues...
 	if(state.network_mode == sys::network_mode_type::host) {
 		state.local_player_nation = get_temp_nation(state);
@@ -526,10 +580,8 @@ void init(sys::state& state) {
 	}
 }
 
-static void disconnect_client(sys::state& state, client_data& client, bool graceful) {
-	if(command::can_notify_player_leaves(state, client.playing_as, graceful)) {
-		command::notify_player_leaves(state, client.playing_as, graceful);
-	}
+// AlleyDOD MP: full reset of a client slot, so that it can be safely reused
+void clear_socket(sys::state& state, client_data& client) {
 	socket_shutdown(client.socket_fd);
 	client.socket_fd = 0;
 	client.send_buffer.clear();
@@ -540,6 +592,14 @@ static void disconnect_client(sys::state& state, client_data& client, bool grace
 	client.playing_as = dcon::nation_id{};
 	client.recv_count = 0;
 	client.handshake = true;
+	client.is_oos = false;
+}
+
+static void disconnect_client(sys::state& state, client_data& client, bool graceful) {
+	if(command::can_notify_player_leaves(state, client.playing_as, graceful)) {
+		command::notify_player_leaves(state, client.playing_as, graceful);
+	}
+	clear_socket(state, client); // AlleyDOD MP:
 }
 
 static uint8_t* write_network_compressed_section(uint8_t* ptr_out, uint8_t const* ptr_in, uint32_t uncompressed_size) {
@@ -577,22 +637,62 @@ bool client_data::is_banned(sys::state& state) const {
 	}
 }
 
+// AlleyDOD MP: the host writes a fresh network save and reloads itself from it (moved out of the hot-join code)
+static void reload_host_state(sys::state& state) {
+	std::vector<dcon::nation_id> players;
+	for(const auto n : state.world.in_nation)
+		if(state.world.nation_get_is_player_controlled(n))
+			players.push_back(n);
+	dcon::nation_id old_local_player_nation = state.local_player_nation;
+	state.local_player_nation = dcon::nation_id{ };
+	network::write_network_save(state);
+	/* Then reload as if we loaded the save data */
+	state.preload();
+	with_network_decompressed_section(state.network_state.current_save_buffer.get(), [&state](uint8_t const* ptr_in, uint32_t length) {
+		read_save_section(ptr_in, ptr_in + length, state);
+	});
+	state.fill_unsaved_data();
+	for(const auto n : players)
+		state.world.nation_set_is_player_controlled(n, true);
+	state.local_player_nation = old_local_player_nation;
+	assert(state.world.nation_get_is_player_controlled(state.local_player_nation));
+}
+
+// AlleyDOD MP: hot-join: everyone else reloads, the new client gets the save
+static void send_reload_and_save(sys::state& state, network::client_data& client) {
+	reload_host_state(state);
+	{ /* Reload all the other clients except the newly connected one */
+		command::payload c;
+		memset(&c, 0, sizeof(command::payload));
+		c.type = command::command_type::notify_reload;
+		c.source = state.local_player_nation;
+		c.data.notify_reload.checksum = state.get_save_checksum();
+		for(auto& other_client : state.network_state.clients) {
+			if(other_client.is_active() && !other_client.handshake && other_client.playing_as != client.playing_as) {
+				socket_add_to_send_queue(other_client.send_buffer, &c, sizeof(c));
+#ifndef NDEBUG
+				state.console_log("host:send:cmd: (new->reload)");
+#endif
+			}
+		}
+	}
+	{ /* Send the savefile to the newly connected client */
+		command::payload c;
+		memset(&c, 0, sizeof(command::payload));
+		c.type = command::command_type::notify_save_loaded;
+		c.source = state.local_player_nation;
+		c.data.notify_save_loaded.target = client.playing_as;
+		network::broadcast_save_to_clients(state, c, state.network_state.current_save_buffer.get(), state.network_state.current_save_length, state.network_state.current_save_checksum);
+#ifndef NDEBUG
+		state.console_log("host:send:cmd: (new->save_loaded)");
+#endif
+	}
+}
+
 static void send_post_handshake_commands(sys::state& state, network::client_data& client) {
 	std::vector<char> tmp = client.send_buffer;
 	client.send_buffer.clear();
 	if(state.current_scene.starting_scene) {
-		/* Send the savefile to the newly connected client (if not a new game) */
-		if(!state.network_state.is_new_game) {
-			command::payload c;
-			memset(&c, 0, sizeof(command::payload));
-			c.type = command::command_type::notify_save_loaded;
-			c.source = state.local_player_nation;
-			c.data.notify_save_loaded.target = client.playing_as;
-			network::broadcast_save_to_clients(state, c, state.network_state.current_save_buffer.get(), state.network_state.current_save_length, state.network_state.current_save_checksum);
-#ifndef NDEBUG
-			state.console_log("host:send:cmd: (new(2)->save_loaded)");
-#endif
-		}
 		{ /* Tell this client about every other client */
 			command::payload c;
 			memset(&c, 0, sizeof(c));
@@ -616,6 +716,9 @@ static void send_post_handshake_commands(sys::state& state, network::client_data
 				}
 			}
 		}
+		// AlleyDOD MP: always a fresh save (the old buffer is discarded once a game has started)
+		if(!state.network_state.is_new_game)
+			send_reload_and_save(state, client);
 	} else if(state.current_scene.game_in_progress) {
 		{ /* Tell this client about every other client */
 			command::payload c;
@@ -641,51 +744,8 @@ static void send_post_handshake_commands(sys::state& state, network::client_data
 			}
 		}
 		/* Reload clients */
-		if(!state.network_state.is_new_game) {
-			std::vector<dcon::nation_id> players;
-			for(const auto n : state.world.in_nation)
-				if(state.world.nation_get_is_player_controlled(n))
-					players.push_back(n);
-			dcon::nation_id old_local_player_nation = state.local_player_nation;
-			state.local_player_nation = dcon::nation_id{ };
-			network::write_network_save(state);
-			/* Then reload as if we loaded the save data */
-			state.preload();
-			with_network_decompressed_section(state.network_state.current_save_buffer.get(), [&state](uint8_t const* ptr_in, uint32_t length) {
-				read_save_section(ptr_in, ptr_in + length, state);
-			});
-			state.fill_unsaved_data();
-			for(const auto n : players)
-				state.world.nation_set_is_player_controlled(n, true);
-			state.local_player_nation = old_local_player_nation;
-			assert(state.world.nation_get_is_player_controlled(state.local_player_nation));
-			{ /* Reload all the other clients except the newly connected one */
-				command::payload c;
-				memset(&c, 0, sizeof(command::payload));
-				c.type = command::command_type::notify_reload;
-				c.source = state.local_player_nation;
-				c.data.notify_reload.checksum = state.get_save_checksum();
-				for(auto& other_client : state.network_state.clients) {
-					if(other_client.playing_as != client.playing_as) {
-						socket_add_to_send_queue(other_client.send_buffer, &c, sizeof(c));
-#ifndef NDEBUG
-						state.console_log("host:send:cmd: (new->reload)");
-#endif
-					}
-				}
-			}
-			{ /* Send the savefile to the newly connected client (if not a new game) */
-				command::payload c;
-				memset(&c, 0, sizeof(command::payload));
-				c.type = command::command_type::notify_save_loaded;
-				c.source = state.local_player_nation;
-				c.data.notify_save_loaded.target = client.playing_as;
-				network::broadcast_save_to_clients(state, c, state.network_state.current_save_buffer.get(), state.network_state.current_save_length, state.network_state.current_save_checksum);
-#ifndef NDEBUG
-				state.console_log("host:send:cmd: (new->save_loaded)");
-#endif
-			}
-		}
+		if(!state.network_state.is_new_game)
+			send_reload_and_save(state, client); // AlleyDOD MP:
 		{
 			command::payload c;
 			memset(&c, 0, sizeof(c));
@@ -713,9 +773,37 @@ static void receive_from_clients(sys::state& state) {
 					disconnect_client(state, client, false);
 					return;
 				}
-				send_post_handshake_commands(state, client);
+				// AlleyDOD MP: don't allow two connected players with the same nickname
+				auto key = nickname_key(client.hshake_buffer.nickname);
+				for(auto& other : state.network_state.clients) {
+					if(&other != &client && other.is_active() && !other.handshake && !key.empty() && nickname_key(other.hshake_buffer.nickname) == key) {
+						disconnect_client(state, client, false);
+						return;
+					}
+				}
+				// AlleyDOD MP: assign the nation now that the nickname is known
+				auto nation = choose_nation_for_player(state, client.hshake_buffer.nickname);
+				if(!nation) {
+					disconnect_client(state, client, false);
+					return;
+				}
+				client.playing_as = nation;
+				if(!key.empty())
+					state.network_state.player_nations.insert_or_assign(key, nation);
+				{ /* Tell the client their assigned nation */
+					server_handshake_data hshake;
+					hshake.seed = state.game_seed;
+					hshake.assigned_nation = client.playing_as;
+					hshake.scenario_checksum = state.scenario_checksum;
+					hshake.save_checksum = state.get_save_checksum();
+					socket_add_to_send_queue(client.early_send_buffer, &hshake, sizeof(hshake));
+				}
+#ifndef NDEBUG
+				state.console_log("host:send:cmd: handshake -> " + std::to_string(client.playing_as.index()));
+#endif
 				/* Exit from handshake mode */
-				client.handshake = false;
+				client.handshake = false; // AlleyDOD MP: before the post-handshake broadcasts, so this client receives them
+				send_post_handshake_commands(state, client);
 				state.game_state_updated.store(true, std::memory_order::release);
 			});
 		} else {
@@ -777,7 +865,7 @@ void broadcast_save_to_clients(sys::state& state, command::payload& c, uint8_t c
 	assert(c.type == command::command_type::notify_save_loaded);
 	c.data.notify_save_loaded.checksum = k;
 	for(auto& client : state.network_state.clients) {
-		if(!client.is_active())
+		if(!client.is_active() || client.handshake) // AlleyDOD MP: not yet introduced
 			continue;
 		bool send_full = (client.playing_as == c.data.notify_save_loaded.target) || (!c.data.notify_save_loaded.target);
 		if(send_full && !state.network_state.is_new_game) {
@@ -801,10 +889,57 @@ void broadcast_to_clients(sys::state& state, command::payload& c) {
 	assert(c.type != command::command_type::notify_save_loaded);
 	/* Propagate to all the clients */
 	for(auto& client : state.network_state.clients) {
-		if(client.is_active()) {
+		if(client.is_active() && !client.handshake) { // AlleyDOD MP: not yet introduced
 			socket_add_to_send_queue(client.send_buffer, &c, sizeof(c));
 		}
 	}
+}
+
+// AlleyDOD MP:
+bool any_player_oos(sys::state& state) {
+	for(auto const& client : state.network_state.clients) {
+		if(client.is_active() && client.is_oos)
+			return true;
+	}
+	return false;
+}
+
+// AlleyDOD MP: host resync (from v1.3.0): out-of-sync clients get a fresh save, the others reload
+void full_reset_after_oos(sys::state& state) {
+	if(state.network_mode != sys::network_mode_type::host || state.network_state.is_new_game)
+		return;
+
+	state.actual_game_speed = 0; // stay paused, the host unpauses when everybody is ready
+	reload_host_state(state);
+	auto checksum = state.get_save_checksum();
+
+	for(auto& client : state.network_state.clients) {
+		if(!client.is_active() || client.handshake)
+			continue;
+		command::payload c;
+		memset(&c, 0, sizeof(command::payload));
+		c.source = state.local_player_nation;
+		if(client.is_oos) {
+			c.type = command::command_type::notify_save_loaded;
+			c.data.notify_save_loaded.target = client.playing_as;
+			broadcast_save_to_clients(state, c, state.network_state.current_save_buffer.get(), state.network_state.current_save_length, state.network_state.current_save_checksum);
+			if(state.current_scene.game_in_progress) { // clears unit selections which may no longer exist
+				memset(&c, 0, sizeof(command::payload));
+				c.type = command::command_type::notify_start_game;
+				c.source = state.local_player_nation;
+				socket_add_to_send_queue(client.send_buffer, &c, sizeof(c));
+			}
+			client.is_oos = false;
+		} else {
+			c.type = command::command_type::notify_reload;
+			c.data.notify_reload.checksum = checksum;
+			socket_add_to_send_queue(client.send_buffer, &c, sizeof(c));
+		}
+	}
+
+	command::chat_message(state, state.local_player_nation, "The host has resynced the game", dcon::nation_id{ });
+	state.railroad_built.store(true, std::memory_order::release);
+	state.game_state_updated.store(true, std::memory_order::release);
 }
 
 static void accept_new_clients(sys::state& state) {
@@ -832,20 +967,7 @@ static void accept_new_clients(sys::state& state) {
 			disconnect_client(state, client, false);
 			break;
 		}
-		/* Send it data so she is in sync with everyone else! */
-		client.playing_as = get_temp_nation(state);
-		assert(client.playing_as);
-		{ /* Tell the client their assigned nation */
-			server_handshake_data hshake;
-			hshake.seed = state.game_seed;
-			hshake.assigned_nation = client.playing_as;
-			hshake.scenario_checksum = state.scenario_checksum;
-			hshake.save_checksum = state.get_save_checksum();
-			socket_add_to_send_queue(client.early_send_buffer, &hshake, sizeof(hshake));
-		}
-#ifndef NDEBUG
-		state.console_log("host:send:cmd: handshake -> " + std::to_string(client.playing_as.index()));
-#endif
+		// AlleyDOD MP: nation assignment happens once the client's handshake arrives
 		return;
 	}
 }
@@ -889,10 +1011,17 @@ void send_and_receive_commands(sys::state& state) {
 			c = state.network_state.outgoing_commands.front();
 		}
 
+		// AlleyDOD MP: after all queued commands have been applied
+		if(state.network_state.resync_requested.exchange(false)) {
+			full_reset_after_oos(state);
+			command_executed = true;
+		}
+
 		for(auto& client : state.network_state.clients) {
 			if(!client.is_active())
 				continue;
-			if(client.handshake) {
+			// AlleyDOD MP: the handshake reply (early buffer) always goes out before anything else
+			if(client.handshake || client.early_send_buffer.size() > 0) {
 				if(client.early_send_buffer.size() > 0) {
 					size_t old_size = client.early_send_buffer.size();
 					int r = socket_send(client.socket_fd, client.early_send_buffer);
@@ -975,11 +1104,6 @@ void send_and_receive_commands(sys::state& state) {
 				state.game_seed = state.network_state.s_hshake.seed;
 				state.local_player_nation = state.network_state.s_hshake.assigned_nation;
 				state.world.nation_set_is_player_controlled(state.local_player_nation, true);
-				/* Send our client handshake back */
-				client_handshake_data hshake;
-				hshake.nickname = state.network_state.nickname;
-				std::memcpy(hshake.password, state.network_state.password, sizeof(hshake.password));
-				socket_add_to_send_queue(state.network_state.send_buffer, &hshake, sizeof(hshake));
 				state.network_state.handshake = false;
 
 				//update map
@@ -1131,8 +1255,7 @@ void finish(sys::state& state, bool notify_host) {
 void ban_player(sys::state& state, client_data& client) {
 	if(!client.is_active())
 		return;
-	socket_shutdown(client.socket_fd);
-	client.socket_fd = 0;
+	clear_socket(state, client); // AlleyDOD MP:
 	if(state.network_state.as_v6) {
 		auto sa = (struct sockaddr_in6*)&client.address;
 		state.network_state.v6_banlist.push_back(sa->sin6_addr);
@@ -1145,8 +1268,7 @@ void ban_player(sys::state& state, client_data& client) {
 void kick_player(sys::state& state, client_data& client) {
 	if(!client.is_active())
 		return;
-	socket_shutdown(client.socket_fd);
-	client.socket_fd = 0;
+	clear_socket(state, client); // AlleyDOD MP:
 }
 
 void switch_player(sys::state& state, dcon::nation_id new_n, dcon::nation_id old_n) {
@@ -1157,6 +1279,18 @@ void switch_player(sys::state& state, dcon::nation_id new_n, dcon::nation_id old
 				continue;
 			if(client.playing_as == old_n) {
 				client.playing_as = new_n;
+				// AlleyDOD MP: remember the new nation for rejoining
+				auto key = nickname_key(client.hshake_buffer.nickname);
+				if(!key.empty())
+					state.network_state.player_nations.insert_or_assign(key, new_n);
+				return;
+			}
+		}
+		// AlleyDOD MP: the nation changed tag while its player was disconnected
+		if(old_n != state.local_player_nation) {
+			for(auto& entry : state.network_state.player_nations) {
+				if(entry.second == old_n)
+					entry.second = new_n;
 			}
 		}
 	}

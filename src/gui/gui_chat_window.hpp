@@ -269,6 +269,35 @@ public:
 	}
 };
 
+// AlleyDOD MP: host-only button, sits above "Back to lobby"
+class chat_resync_button : public button_element_base {
+public:
+	void on_create(sys::state& state) noexcept override {
+		button_element_base::on_create(state);
+		set_button_text(state, "Resync");
+	}
+	void on_update(sys::state& state) noexcept override {
+		disabled = state.network_mode != sys::network_mode_type::host || state.network_state.resync_requested.load() || !network::any_player_oos(state);
+	}
+	void button_action(sys::state& state) noexcept override {
+		if(state.network_mode == sys::network_mode_type::host)
+			state.network_state.resync_requested.store(true);
+	}
+	tooltip_behavior has_tooltip(sys::state& state) noexcept override {
+		return tooltip_behavior::variable_tooltip;
+	}
+	void update_tooltip(sys::state& state, int32_t x, int32_t y, text::columnar_layout& contents) noexcept override {
+		auto box = text::open_layout_box(contents, 0);
+		std::string msg = "Send a fresh copy of the game to out-of-sync players";
+		if(state.network_mode != sys::network_mode_type::host)
+			msg = "Only the host can resync";
+		else if(!network::any_player_oos(state))
+			msg = "No player is out of sync";
+		text::add_to_layout_box(state, contents, box, msg);
+		text::close_layout_box(contents, box);
+	}
+};
+
 class chat_close_button : public generic_close_button {
 public:
 	void on_create(sys::state& state) noexcept override {
@@ -304,6 +333,10 @@ public:
 			chat_edit = ptr.get();
 			return ptr;
 		} else if(name == "back_button") {
+			// AlleyDOD MP: create the resync button from the same definition (no new gui files or scenario needed)
+			auto resync = make_element_by_type<chat_resync_button>(state, id);
+			resync->base_data.position.y = int16_t(resync->base_data.position.y - resync->base_data.size.y - 2);
+			add_child_to_front(std::move(resync));
 			return make_element_by_type<chat_return_to_lobby_button>(state, id);
 		} else {
 			return nullptr;
