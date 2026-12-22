@@ -1032,6 +1032,8 @@ public:
 	}
 };
 
+std::vector<dcon::pop_id> const& get_pop_window_list(sys::state& state); // AlleyDOD
+
 template<typename T, bool Multiple>
 class pop_distribution_piechart : public piechart<T> {
 	void iterate_one_pop(sys::state& state, dcon::pop_id pop_id) {
@@ -1044,12 +1046,14 @@ class pop_distribution_piechart : public piechart<T> {
 		};
 
 		if constexpr(std::is_same_v<T, dcon::issue_option_id>) {
+			auto size = Multiple ? state.world.pop_get_size(pop_id) : 1.0f;
 			for(auto iopt : state.world.in_issue_option) {
-				weight_fn(iopt, pop_demographics::get_demo(state, pop_id, pop_demographics::to_key(state, iopt)));
+				weight_fn(iopt, size * pop_demographics::get_demo(state, pop_id, pop_demographics::to_key(state, iopt)));
 			}
 		} else if constexpr(std::is_same_v<T, dcon::ideology_id>) {
+			auto size = Multiple ? state.world.pop_get_size(pop_id) : 1.0f;
 			for(auto iopt : state.world.in_ideology) {
-				weight_fn(iopt, pop_demographics::get_demo(state, pop_id, pop_demographics::to_key(state, iopt)));
+				weight_fn(iopt, size * pop_demographics::get_demo(state, pop_id, pop_demographics::to_key(state, iopt)));
 			}
 		} else if constexpr(std::is_same_v<T, dcon::political_party_id>) {
 			auto prov_id = state.world.pop_location_get_province(state.world.pop_get_pop_location_as_pop(pop_id));
@@ -1085,9 +1089,9 @@ protected:
 
 		if(piechart<T>::parent) {
 			if constexpr(Multiple) {
-				//auto& pop_list = get_pop_window_list(state);
-				//for(auto const pop_id : pop_list)
-				//	iterate_one_pop(state, pop_id);
+				auto& pop_list = get_pop_window_list(state);
+				for(auto const pop_id : pop_list)
+					iterate_one_pop(state, pop_id);
 			} else {
 				iterate_one_pop(state, retrieve<dcon::pop_id>(state, piechart<T>::parent));
 			}
@@ -1150,7 +1154,8 @@ public:
 
 template<typename T, bool Multiple>
 class pop_distribution_window : public window_element_base {
-	pop_distribution_listbox<T>* distrib_listbox;
+	pop_distribution_listbox<T>* distrib_listbox = nullptr;
+	pop_distribution_piechart<T, Multiple>* chart = nullptr; // AlleyDOD
 
 public:
 	std::unique_ptr<element_base> make_child(sys::state& state, std::string_view name, dcon::gui_def_id id) noexcept override {
@@ -1171,7 +1176,9 @@ public:
 			}
 			return ptr;
 		} else if(name == "chart") {
-			return make_element_by_type<pop_distribution_piechart<T, Multiple>>(state, id);
+			auto ptr = make_element_by_type<pop_distribution_piechart<T, Multiple>>(state, id);
+			chart = ptr.get();
+			return ptr;
 		} else if(name == "member_names") {
 			auto ptr = make_element_by_type<pop_distribution_listbox<T>>(state, id);
 			distrib_listbox = ptr.get();
@@ -1181,7 +1188,21 @@ public:
 		}
 	}
 	void on_update(sys::state& state) noexcept override {
-		
+		// AlleyDOD: fill the legend from the chart's distribution, largest share first
+		if(!distrib_listbox || !chart)
+			return;
+		distrib_listbox->row_contents.clear();
+		float total = 0.f;
+		for(auto const& e : chart->distribution)
+			total += e.value;
+		if(total > 0.f) {
+			for(auto const& e : chart->distribution)
+				if(e.value > 0.f)
+					distrib_listbox->row_contents.emplace_back(e.key, e.value / total);
+			std::sort(distrib_listbox->row_contents.begin(), distrib_listbox->row_contents.end(),
+				[](auto const& a, auto const& b) { return a.second > b.second; });
+		}
+		distrib_listbox->update(state);
 	}
 };
 
@@ -2309,7 +2330,7 @@ public:
 };
 
 class population_window : public window_element_base {
-private:
+public: // AlleyDOD: was private; pie charts read the pop list
 	pop_listbox* country_pop_listbox = nullptr;
 	pop_left_side_listbox* left_side_listbox = nullptr;
 	pop_list_filter filter = std::monostate{};
@@ -2779,6 +2800,15 @@ public:
 
 	friend class pop_national_focus_button;
 };
+
+// AlleyDOD: pops currently listed in the classic population window (used by its summary pie charts)
+inline std::vector<dcon::pop_id> const& get_pop_window_list(sys::state& state) {
+	static std::vector<dcon::pop_id> empty;
+	auto w = static_cast<population_window*>(state.ui_state.population_subwindow);
+	if(w && w->country_pop_listbox)
+		return w->country_pop_listbox->row_contents;
+	return empty;
+}
 
 
 } // namespace ui
