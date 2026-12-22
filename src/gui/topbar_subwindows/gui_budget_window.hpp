@@ -992,7 +992,7 @@ class budget_construction_stockpile_slider : public budget_slider<budget_slider_
 	}
 };
 
-class budget_education_slider : public budget_slider<budget_slider_target::education, slider_scaling::linear> // AlleyDOD vanilla: linear cost preview {
+class budget_education_slider : public budget_slider<budget_slider_target::education, slider_scaling::linear> { // AlleyDOD vanilla: linear cost preview
 	int32_t get_true_value(sys::state& state) noexcept override {
 		return int32_t(state.world.nation_get_education_spending(state.local_player_nation));
 	}
@@ -1007,7 +1007,7 @@ class budget_education_slider : public budget_slider<budget_slider_target::educa
 	}
 };
 
-class budget_administration_slider : public budget_slider<budget_slider_target::admin, slider_scaling::linear> // AlleyDOD vanilla: linear cost preview {
+class budget_administration_slider : public budget_slider<budget_slider_target::admin, slider_scaling::linear> { // AlleyDOD vanilla: linear cost preview
 	int32_t get_true_value(sys::state& state) noexcept override {
 		return int32_t(state.world.nation_get_administrative_spending(state.local_player_nation));
 	}
@@ -1039,7 +1039,7 @@ class budget_social_spending_slider : public budget_slider<budget_slider_target:
 	}
 };
 
-class budget_military_spending_slider : public budget_slider<budget_slider_target::military, slider_scaling::linear> // AlleyDOD vanilla: linear cost preview {
+class budget_military_spending_slider : public budget_slider<budget_slider_target::military, slider_scaling::linear> { // AlleyDOD vanilla: linear cost preview
 	int32_t get_true_value(sys::state& state) noexcept override {
 		return int32_t(state.world.nation_get_military_spending(state.local_player_nation));
 	}
