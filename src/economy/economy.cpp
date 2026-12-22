@@ -760,6 +760,11 @@ void initialize(sys::state& state) {
 			}
 		});
 
+		// AlleyDOD vanilla: a province's RGO produces only its history-file trade good
+		state.world.for_each_commodity([&](dcon::commodity_id c) {
+			true_distribution[c.index()] = (c == main_trade_good) ? 1.f : 0.f;
+		});
+
 		// distribution of rgo land per good		
 		state.world.for_each_commodity([&](dcon::commodity_id c) {
 			auto fc = fatten(state.world, c);
@@ -2261,7 +2266,7 @@ float full_spending_cost(sys::state& state, dcon::nation_id n) {
 	auto const a_spending = float(state.world.nation_get_administrative_spending(n)) / 100.0f * float(state.world.nation_get_administrative_spending(n)) / 100.0f;
 	auto const s_spending = state.world.nation_get_administrative_efficiency(n) * float(state.world.nation_get_social_spending(n)) / 100.0f;
 	auto const e_spending = float(state.world.nation_get_education_spending(n)) * float(state.world.nation_get_education_spending(n)) / 100.0f / 100.0f;
-	auto const m_spending = float(state.world.nation_get_military_spending(n)) * float(state.world.nation_get_military_spending(n)) / 100.0f / 100.f;
+	auto const m_spending = float(state.world.nation_get_military_spending(n)) / 100.0f; // AlleyDOD vanilla: linear military spending
 	auto const p_level = state.world.nation_get_modifier_values(n, sys::national_mod_offsets::pension_level);
 	auto const unemp_level = state.world.nation_get_modifier_values(n, sys::national_mod_offsets::unemployment_benefit);
 	auto const di_spending = float(state.world.nation_get_domestic_investment_spending(n)) * float(state.world.nation_get_domestic_investment_spending(n)) / 100.0f / 100.0f;
@@ -3351,7 +3356,7 @@ void daily_update(sys::state& state, bool initiate_buildings) {
 		auto const s_spending = owner_spending * state.world.nation_get_administrative_efficiency(owners) *
 			ve::to_float(state.world.nation_get_social_spending(owners)) / 100.0f;
 		auto const e_spending = owner_spending * ve::to_float(state.world.nation_get_education_spending(owners)) * ve::to_float(state.world.nation_get_education_spending(owners)) / 100.0f / 100.f;
-		auto const m_spending = owner_spending * ve::to_float(state.world.nation_get_military_spending(owners)) * ve::to_float(state.world.nation_get_military_spending(owners)) / 100.0f / 100.0f;
+		auto const m_spending = owner_spending * ve::to_float(state.world.nation_get_military_spending(owners)) / 100.0f; // AlleyDOD vanilla: linear military spending
 		auto const p_level = state.world.nation_get_modifier_values(owners, sys::national_mod_offsets::pension_level);
 		auto const unemp_level = state.world.nation_get_modifier_values(owners, sys::national_mod_offsets::unemployment_benefit);
 		auto const di_level = owner_spending * ve::to_float(state.world.nation_get_domestic_investment_spending(owners)) * ve::to_float(state.world.nation_get_domestic_investment_spending(owners)) / 100.0f / 100.f;
@@ -3937,23 +3942,17 @@ void daily_update(sys::state& state, bool initiate_buildings) {
 		auto base_price = state.world.commodity_get_cost(cid);
 		auto current_price = state.world.commodity_get_current_price(cid);
 
-		float market_balance = demand - supply;
-		float max_slope = math::sqrt(abs(market_balance)) + 20.f;
-
-		float oversupply_factor = std::clamp(((supply + 0.001f) / (demand + 0.001f) - 1.f), 0.f, max_slope);
-		float overdemand_factor = std::clamp(((demand + 0.001f) / (supply + 0.001f) - 1.f), 0.f, max_slope);
-
-		float speed_modifer = (overdemand_factor - oversupply_factor);
-
-		float price_speed = 0.05f * speed_modifer;
-
-		if(current_price < 1.f) {
-			price_speed *= current_price;
-		} else {
-			price_speed *= math::sqrt(current_price);
+		// AlleyDOD vanilla price rule (docs/rules.md): target = base x sqrt(real demand / supply);
+		// move 0.01 per day towards it; keep within 1/5x .. 5x of base price.
+		if(demand > 0.0f && supply > 0.0f) {
+			float target_price = base_price * math::sqrt(demand / supply);
+			if(target_price < current_price - 0.01f) {
+				current_price -= 0.01f;
+			} else if(target_price > current_price + 0.01f) {
+				current_price += 0.01f;
+			}
 		}
-
-		current_price += price_speed;
+		current_price = std::clamp(current_price, base_price * 0.2f, base_price * 5.0f);
 
 		state.world.commodity_set_current_price(cid, std::clamp(current_price, 0.001f, 100000.0f));
 	});
