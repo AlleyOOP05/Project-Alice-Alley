@@ -11,60 +11,6 @@
 #include "text.hpp"
 #include "economy_government.hpp" // AlleyDOD
 
-namespace dcon {
-class pop_satisfaction_wrapper_id {
-public:
-	using value_base_t = uint8_t;
-	value_base_t value = 0;
-	pop_satisfaction_wrapper_id() { }
-	pop_satisfaction_wrapper_id(uint8_t v) : value(v) { }
-	value_base_t index() {
-		return value;
-	}
-};
-class pop_satisfaction_wrapper_fat {
-	static dcon::text_key names[5];
-
-public:
-	uint8_t value = 0;
-	void set_name(dcon::text_key text) noexcept {
-		names[value] = text;
-	}
-	dcon::text_key get_name() noexcept {
-		switch(value) {
-		case 0: // No needs fulfilled
-		case 1: // Some life needs
-		case 2: // All life needs, some everyday
-		case 3: // All everyday, some luxury
-		case 4: // All luxury
-			return names[value];
-		default:
-			return dcon::text_key{ 0 };
-		}
-	}
-};
-inline pop_satisfaction_wrapper_fat fatten(data_container const& c, pop_satisfaction_wrapper_id id) noexcept {
-	return pop_satisfaction_wrapper_fat{id.value};
-}
-} // namespace dcon
-namespace ogl {
-template<>
-inline uint32_t get_ui_color(sys::state& state, dcon::pop_satisfaction_wrapper_id id) {
-	switch(id.value) {
-	case 0: // red
-		return sys::pack_color(1.0f, 0.1f, 0.1f);
-	case 1: // yellow
-		return sys::pack_color(1.0f, 1.0f, 0.1f);
-	case 2: // green
-		return sys::pack_color(0.1f, 1.0f, 0.1f);
-	case 3: // blue
-		return sys::pack_color(0.1f, 0.1f, 1.0f);
-	case 4: // light blue
-		return sys::pack_color(0.1f, 1.0f, 1.0f);
-	}
-	return 0;
-}
-} // namespace ogl
 
 namespace ui {
 
@@ -271,8 +217,36 @@ public:
 	}
 };
 
+
+// AlleyDOD: replacement for the removed dcon::pop_satisfaction_wrapper_id (needs-satisfaction pie keys)
+struct alleydod_need_level {
+	uint8_t value = 0;
+	bool operator==(alleydod_need_level const& o) const noexcept { return value == o.value; }
+	bool operator!=(alleydod_need_level const& o) const noexcept { return value != o.value; }
+	explicit operator bool() const noexcept { return true; }
+	int32_t index() const noexcept { return value; }
+};
+} // namespace ui
+namespace ogl {
+template<>
+inline uint32_t get_ui_color(sys::state& state, ui::alleydod_need_level id) {
+	switch(id.value) {
+	case 0: return sys::pack_color(1.0f, 0.1f, 0.1f); // red
+	case 1: return sys::pack_color(1.0f, 1.0f, 0.1f); // yellow
+	case 2: return sys::pack_color(0.1f, 1.0f, 0.1f); // green
+	case 3: return sys::pack_color(0.1f, 0.1f, 1.0f); // blue
+	case 4: return sys::pack_color(0.1f, 1.0f, 1.0f); // light blue
+	}
+	return 0;
+}
+}
+namespace ui {
+template<>
+inline void piechart<alleydod_need_level>::populate_tooltip(sys::state& state, alleydod_need_level t, float percentage, text::columnar_layout& contents) noexcept {
+}
+
 template<culture::pop_strata Strata>
-class pop_satisfaction_piechart : public piechart<dcon::pop_satisfaction_wrapper_id> {
+class pop_satisfaction_piechart : public piechart<alleydod_need_level> {
 protected:
 	void on_update(sys::state& state) noexcept override {
 		distribution.clear();
@@ -302,41 +276,25 @@ protected:
 		}
 
 		for(uint8_t i = 0; i < 5; i++)
-			distribution.emplace_back(dcon::pop_satisfaction_wrapper_id(i), sat_pool[i]);
+			distribution.emplace_back(alleydod_need_level{i}, sat_pool[i]);
 
 		update_chart(state);
 	}
 
 public:
 	void on_create(sys::state& state) noexcept override {
-		// Fill-in static information...
-		static bool has_run = false;
-		if(!has_run) {
-			dcon::fatten(state.world, dcon::pop_satisfaction_wrapper_id{0})
-					.set_name(text::find_or_add_key(state, "BUDGET_STRATA_NO_NEED", false));
-			dcon::fatten(state.world, dcon::pop_satisfaction_wrapper_id{1})
-					.set_name(text::find_or_add_key(state, "BUDGET_STRATA_NEED", false));
-			dcon::fatten(state.world, dcon::pop_satisfaction_wrapper_id{2})
-					.set_name(text::find_or_add_key(state, "BUDGET_STRATA_NEED", false));
-			dcon::fatten(state.world, dcon::pop_satisfaction_wrapper_id{3})
-					.set_name(text::find_or_add_key(state, "BUDGET_STRATA_NEED", false));
-			dcon::fatten(state.world, dcon::pop_satisfaction_wrapper_id{4})
-					.set_name(text::find_or_add_key(state, "BUDGET_STRATA_NEED", false));
-			has_run = true;
-		}
 		piechart::on_create(state);
 	}
 
-	void populate_tooltip(sys::state& state, dcon::pop_satisfaction_wrapper_id psw, float percentage,
+	void populate_tooltip(sys::state& state, alleydod_need_level psw, float percentage,
 			text::columnar_layout& contents) noexcept override {
 		static const std::string needs_types[5] = {"no_need", "some_life_needs", "life_needs", "everyday_needs", "luxury_needs"};
-		auto fat_psw = dcon::fatten(state.world, psw);
 		auto box = text::open_layout_box(contents, 0);
 		auto sub = text::substitution_map{};
 		auto needs_type = text::produce_simple_string(state, needs_types[psw.value]);
 		text::add_to_substitution_map(sub, text::variable_type::val, text::fp_one_place{percentage * 100.f});
 		text::add_to_substitution_map(sub, text::variable_type::type, std::string_view(needs_type));
-		text::add_to_layout_box(state, contents, box, fat_psw.get_name(), sub);
+		text::localised_format_box(state, contents, box, psw.value == 0 ? "BUDGET_STRATA_NO_NEED" : "BUDGET_STRATA_NEED", sub);
 		text::close_layout_box(contents, box);
 	}
 };
