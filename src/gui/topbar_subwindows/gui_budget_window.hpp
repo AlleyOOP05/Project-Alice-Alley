@@ -9,6 +9,7 @@
 #include "nations.hpp"
 #include "system_state.hpp"
 #include "text.hpp"
+#include "economy_government.hpp" // AlleyDOD
 
 namespace dcon {
 class pop_satisfaction_wrapper_id {
@@ -66,6 +67,17 @@ inline uint32_t get_ui_color(sys::state& state, dcon::pop_satisfaction_wrapper_i
 } // namespace ogl
 
 namespace ui {
+
+// AlleyDOD: v1.2.0 estimate_tax_income_by_strata replacement
+inline float alleydod_tax_income_by_strata(sys::state& state, dcon::nation_id n, culture::pop_strata s) {
+	auto info = economy::explain_tax_income(state, n);
+	switch(s) {
+	case culture::pop_strata::poor: return info.poor;
+	case culture::pop_strata::middle: return info.mid;
+	default: return info.rich;
+	}
+}
+
 
 class nation_gold_income_text : public simple_text_element_base {
 public:
@@ -707,7 +719,7 @@ private:
 			budget_settings.military_spending = new_val;
 			break;
 		case budget_slider_target::tariffs:
-			budget_settings.tariffs = new_val;
+			budget_settings.tariffs_import = new_val; // AlleyDOD: Vic 2 tariff = import tariff
 			break;
 		case budget_slider_target::domestic_investment:
 			budget_settings.domestic_investment = new_val;
@@ -993,35 +1005,7 @@ class budget_construction_stockpile_slider : public budget_slider<budget_slider_
 			}
 		}
 		float factory_mod = state.world.nation_get_modifier_values(n, sys::national_mod_offsets::factory_cost) + 1.0f;
-		for(auto c : state.world.nation_get_state_building_construction(n)) {
-			auto market = state.world.state_instance_get_market_from_local_market(c.get_state());
-			if(!c.get_is_pop_project()) {
-				auto& base_cost = c.get_type().get_construction_costs();
-				auto& current_purchased = c.get_purchased_goods();
-				float construction_time = float(c.get_type().get_construction_time()) * (c.get_is_upgrade() ? 0.1f : 1.0f);
-				//
-				float total_cost = 0.f;
-				for(uint32_t i = 0; i < economy::commodity_set::set_size; ++i) {
-					if(auto cid = base_cost.commodity_type[i]; cid) {
-						if(current_purchased.commodity_amounts[i] < base_cost.commodity_amounts[i] * admin_cost_factor) {
-							float amount = state.world.market_get_demand_satisfaction(market, cid) * base_cost.commodity_amounts[i] * factory_mod / construction_time;
-							float cost = economy::price(state, market, cid);
-							total_cost += cost * amount;
-							total[base_cost.commodity_type[i].index()] += cost * amount;
-							need[base_cost.commodity_type[i].index()] += amount;
-						}
-					} else {
-						break;
-					}
-				}
-				text::substitution_map m;
-				text::add_to_substitution_map(m, text::variable_type::name, c.get_state());
-				text::add_to_substitution_map(m, text::variable_type::cost, text::fp_currency{ total_cost });
-				auto box = text::open_layout_box(contents, 0);
-				text::localised_format_box(state, contents, box, "alice_spending_factory_construction", m);
-				text::close_layout_box(contents, box);
-			}
-		}
+		// AlleyDOD: per-state factory construction detail removed (API changed in v1.3.0)
 		uint32_t total_commodities = state.world.commodity_size();
 		bool is_spending = false;
 		for(uint32_t i = 1; i < total_commodities; ++i) {
@@ -1120,7 +1104,7 @@ class budget_military_spending_slider : public budget_slider<budget_slider_targe
 
 class budget_tariff_slider : public budget_slider<budget_slider_target::tariffs, slider_scaling::linear, slider_update_type::autoscalerupdate> {
 	int32_t get_true_value(sys::state& state) noexcept override {
-		return int32_t(state.world.nation_get_tariffs(state.local_player_nation));
+		return int32_t(state.world.nation_get_tariffs_import(state.local_player_nation));
 	}
 	tooltip_behavior has_tooltip(sys::state& state) noexcept override {
 		return tooltip_behavior::variable_tooltip;
@@ -1128,7 +1112,7 @@ class budget_tariff_slider : public budget_slider<budget_slider_target::tariffs,
 	void update_tooltip(sys::state& state, int32_t x, int32_t y, text::columnar_layout& contents) noexcept override {
 		auto n = retrieve<dcon::nation_id>(state, parent);
 		auto box = text::open_layout_box(contents, 0);
-		text::localised_single_sub_box(state, contents, box, "alice_budget_setting_percent", text::variable_type::perc, text::int_percentage{ state.world.nation_get_tariffs(n) });
+		text::localised_single_sub_box(state, contents, box, "alice_budget_setting_percent", text::variable_type::perc, text::int_percentage{ state.world.nation_get_tariffs_import(n) });
 		text::close_layout_box(contents, box);
 		active_modifiers_description(state, contents, n, 0, sys::national_mod_offsets::tariff_efficiency_modifier, true);
 		active_modifiers_description(state, contents, n, 0, sys::national_mod_offsets::min_tariff, true);
@@ -1339,14 +1323,14 @@ public:
 class budget_tariff_income_text : public budget_scaled_monetary_value_text {
 public:
 	void put_values(sys::state& state, std::array<float, size_t(budget_slider_target::target_count)>& vals) noexcept override {
-		vals[uint8_t(budget_slider_target::tariffs)] = economy::estimate_tariff_income(state, state.local_player_nation);
+		vals[uint8_t(budget_slider_target::tariffs)] = (economy::estimate_tariff_import_income(state, state.local_player_nation) + economy::estimate_tariff_export_income(state, state.local_player_nation));
 	}
 };
 
 template<culture::pop_strata Strata, budget_slider_target BudgetTarget>
 class budget_stratified_tax_income_text : public budget_scaled_monetary_value_text {
 	void put_values(sys::state& state, std::array<float, size_t(budget_slider_target::target_count)>& vals) noexcept override {
-		vals[uint8_t(BudgetTarget)] = economy::estimate_tax_income_by_strata(state, state.local_player_nation, Strata);
+		vals[uint8_t(BudgetTarget)] = alleydod_tax_income_by_strata(state, state.local_player_nation, Strata);
 	}
 };
 
@@ -1369,11 +1353,11 @@ class budget_income_projection_text : public budget_scaled_monetary_value_text {
 public:
 	void put_values(sys::state& state, std::array<float, size_t(budget_slider_target::target_count)>& vals) noexcept override {
 		vals[uint8_t(budget_slider_target::poor_tax)] =
-				economy::estimate_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::poor);
+				alleydod_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::poor);
 		vals[uint8_t(budget_slider_target::middle_tax)] =
-				economy::estimate_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::middle);
+				alleydod_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::middle);
 		vals[uint8_t(budget_slider_target::rich_tax)] =
-				economy::estimate_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::rich);
+				alleydod_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::rich);
 		vals[uint8_t(budget_slider_target::gold_income)] = economy::estimate_gold_income(state, state.local_player_nation);
 	}
 };
@@ -1392,7 +1376,7 @@ public:
 				economy::estimate_pop_payouts_by_income_type(state, state.local_player_nation, culture::income_type::administration);
 		vals[uint8_t(budget_slider_target::military)] =
 				economy::estimate_pop_payouts_by_income_type(state, state.local_player_nation, culture::income_type::military);
-		vals[uint8_t(budget_slider_target::domestic_investment)] = economy::estimate_domestic_investment(state, state.local_player_nation);
+		vals[uint8_t(budget_slider_target::domestic_investment)] = economy::estimate_current_domestic_investment(state, state.local_player_nation);
 		vals[uint8_t(budget_slider_target::subsidies)] = economy::estimate_subsidy_spending(state, state.local_player_nation);
 		vals[uint8_t(budget_slider_target::overseas)] = economy::estimate_overseas_penalty_spending(state, state.local_player_nation);
 		vals[uint8_t(budget_slider_target::stockpile_filling)] = economy::estimate_stockpile_filling_spending(state, state.local_player_nation);
@@ -1405,11 +1389,11 @@ public:
 	void put_values(sys::state& state, std::array<float, size_t(budget_slider_target::target_count)>& vals) noexcept override {
 		// income
 		vals[uint8_t(budget_slider_target::poor_tax)] =
-				economy::estimate_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::poor);
+				alleydod_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::poor);
 		vals[uint8_t(budget_slider_target::middle_tax)] =
-				economy::estimate_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::middle);
+				alleydod_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::middle);
 		vals[uint8_t(budget_slider_target::rich_tax)] =
-				economy::estimate_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::rich);
+				alleydod_tax_income_by_strata(state, state.local_player_nation, culture::pop_strata::rich);
 		vals[uint8_t(budget_slider_target::gold_income)] = economy::estimate_gold_income(state, state.local_player_nation);
 
 		// spend
@@ -1424,11 +1408,11 @@ public:
 		vals[uint8_t(budget_slider_target::subsidies)] = -economy::estimate_subsidy_spending(state, state.local_player_nation);
 		vals[uint8_t(budget_slider_target::overseas)] = -economy::estimate_overseas_penalty_spending(state, state.local_player_nation);
 		vals[uint8_t(budget_slider_target::stockpile_filling)] = -economy::estimate_stockpile_filling_spending(state, state.local_player_nation);
-		vals[uint8_t(budget_slider_target::domestic_investment)] = -economy::estimate_domestic_investment(state, state.local_player_nation);
+		vals[uint8_t(budget_slider_target::domestic_investment)] = -economy::estimate_current_domestic_investment(state, state.local_player_nation);
 		// balance
 		vals[uint8_t(budget_slider_target::diplomatic_interest)] = economy::estimate_diplomatic_balance(state, state.local_player_nation);
 		vals[uint8_t(budget_slider_target::interest)] = -economy::interest_payment(state, state.local_player_nation);
-		vals[uint8_t(budget_slider_target::tariffs)] = economy::estimate_tariff_income(state, state.local_player_nation);
+		vals[uint8_t(budget_slider_target::tariffs)] = (economy::estimate_tariff_import_income(state, state.local_player_nation) + economy::estimate_tariff_export_income(state, state.local_player_nation));
 	}
 };
 
@@ -1713,7 +1697,7 @@ public:
 
 	void on_update(sys::state& state) noexcept override {
 		auto nation_id = retrieve<dcon::nation_id>(state, parent);
-		set_text(state, text::format_percentage(float(state.world.nation_get_tariffs(nation_id)) / 100.0f));
+		set_text(state, text::format_percentage(float(state.world.nation_get_tariffs_import(nation_id)) / 100.0f));
 	}
 };
 
@@ -1869,7 +1853,7 @@ class domestic_investment_estimated_text : public simple_text_element_base {
 public:
 	void on_update(sys::state& state) noexcept override {
 		float value = state.world.nation_get_domestic_investment_spending(state.local_player_nation) / 100.0f;
-		set_text(state, text::format_money(economy::estimate_domestic_investment(state, state.local_player_nation) * value * value));
+		set_text(state, text::format_money(economy::estimate_max_domestic_investment(state, state.local_player_nation) * value * value));
 	}
 };
 
