@@ -535,7 +535,7 @@ public:
 };
 
 
-std::string name_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
+inline std::string name_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
 	std::string padding = item.index() < 10 ? "0" : "";
 	std::string description = "@$" + padding + std::to_string(item.index());
 
@@ -545,7 +545,7 @@ std::string name_view_commodity_id(sys::state& state, element_base* container, d
 	);
 };
 
-bool compare_price(sys::state& state, element_base* container, const dcon::commodity_id a, const  dcon::commodity_id b) {
+inline bool compare_price(sys::state& state, element_base* container, const dcon::commodity_id a, const  dcon::commodity_id b) {
 	auto av = economy::median_price(state, a);
 	auto bv = economy::median_price(state, b);
 	if(av != bv)
@@ -554,32 +554,32 @@ bool compare_price(sys::state& state, element_base* container, const dcon::commo
 		return a.index() < b.index();
 }
 
-std::string price_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
+inline std::string price_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
 	return text::format_money(economy::median_price(state, item));
 };
-std::string supply_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
+inline std::string supply_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
 	return text::format_float(economy::supply(state, item));
 };
-std::string demand_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
+inline std::string demand_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
 	return text::format_float(economy::demand(state, item));
 };
-std::string balance_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
+inline std::string balance_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
 	auto supply = economy::supply(state, item);
 	auto demand = economy::demand(state, item);
 	auto balance = (supply + 0.0001f) / (demand + 0.0001f);
 	return text::format_float(balance);
 };
-std::string stockpile_market_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
+inline std::string stockpile_market_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
 	return text::format_float(economy::market_pool(state, item));
 };
-std::string stockpile_player_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
+inline std::string stockpile_player_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
 	return text::format_float(state.world.nation_get_stockpiles(state.local_player_nation, item));
 };
-std::string stockpile_target_player_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
+inline std::string stockpile_target_player_view_commodity_id(sys::state& state, element_base* container, dcon::commodity_id item) {
 	return text::format_float(state.world.nation_get_stockpile_targets(state.local_player_nation, item));
 };
 
-bool compare_name(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
+inline bool compare_name(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
 	auto value_a = text::get_name_as_string(
 		state,
 		dcon::fatten(state.world, a)
@@ -594,7 +594,7 @@ bool compare_name(sys::state& state, element_base* container, dcon::commodity_id
 	else
 		return a.index() < b.index();
 }
-bool compare_supply(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
+inline bool compare_supply(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
 	auto value_a = economy::supply(state, a);
 	auto value_b = economy::supply(state, b);
 	if(value_a != value_b)
@@ -602,7 +602,7 @@ bool compare_supply(sys::state& state, element_base* container, dcon::commodity_
 	else
 		return a.index() < b.index();
 }
-bool compare_demand(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
+inline bool compare_demand(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
 	auto value_a = economy::demand(state, a);
 	auto value_b = economy::demand(state, b);
 	if(value_a != value_b)
@@ -610,7 +610,7 @@ bool compare_demand(sys::state& state, element_base* container, dcon::commodity_
 	else
 		return a.index() < b.index();
 }
-bool compare_balance(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
+inline bool compare_balance(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
 	auto supply_a = economy::supply(state, a);
 	auto demand_a = economy::demand(state, a);
 	auto balance_a = supply_a - demand_a;
@@ -624,7 +624,7 @@ bool compare_balance(sys::state& state, element_base* container, dcon::commodity
 	else
 		return a.index() < b.index();
 }
-bool compare_stockpile_market(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
+inline bool compare_stockpile_market(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
 	auto value_a = economy::market_pool(state, a);
 	auto value_b = economy::market_pool(state, b);
 	if(value_a != value_b)
@@ -632,7 +632,7 @@ bool compare_stockpile_market(sys::state& state, element_base* container, dcon::
 	else
 		return a.index() < b.index();
 }
-bool compare_stockpile_player(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
+inline bool compare_stockpile_player(sys::state& state, element_base* container, dcon::commodity_id a, dcon::commodity_id b) {
 	auto value_a = state.world.nation_get_stockpiles(state.local_player_nation, a);
 	auto value_b = state.world.nation_get_stockpiles(state.local_player_nation, b);
 	if(value_a != value_b)
