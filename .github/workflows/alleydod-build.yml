@@ -5,6 +5,9 @@ on:
     branches: [alleydod-classic-pop]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -30,3 +33,16 @@ jobs:
       with:
         name: AlleyDOD-Alice-1.3.0-classic-pop
         path: out/
+
+    - name: Publish exe to alleydod-builds branch
+      shell: pwsh
+      run: |
+        git config user.name "alleydod-build"
+        git config user.email "alleydod-build@users.noreply.github.com"
+        $sha = git rev-parse --short HEAD
+        git switch --orphan alleydod-builds
+        git rm -rf --cached . | Out-Null
+        Copy-Item out\Alice.exe Alice.exe
+        git add -f Alice.exe
+        git commit -m "Alice.exe built from $sha"
+        git push -f origin alleydod-builds
