@@ -4,7 +4,7 @@ FetchContent_Declare(
 	DataContainer
 	GIT_REPOSITORY https://github.com/schombert/DataContainer
 	GIT_TAG 6193198443d36f5dd029e07c3c001159a41d593f
-	GIT_SHALLOW 1
+	GIT_SHALLOW 0
 	GIT_PROGRESS TRUE
 )
 
