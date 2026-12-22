@@ -3,6 +3,7 @@ name: Build Matrix
 on:
   pull_request:
   push:
+    branches-ignore: ["alleydod-*"]
 
 jobs:
   linux-build:

@@ -1,0 +1,44 @@
+name: AlleyDOD v1.1.4 Windows build
+
+on:
+  push:
+    branches: [alleydod-v114]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Configure
+      run: cmake -G "Visual Studio 18 2026" --preset=x64-release-windows -B build "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+
+    - name: Build game and launcher
+      run: cmake --build build --config Release --parallel --target Alice launch_alice
+
+    - name: Package
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force out | Out-Null
+        Get-ChildItem build -Recurse -Include Alice.exe,launch_alice.exe | Where-Object { $_.FullName -notmatch '\\_deps\\' } | Copy-Item -Destination out
+        Compress-Archive -Path assets -DestinationPath out\assets.zip
+        Get-ChildItem out
+
+    - name: Publish to alleydod-builds-v114 branch
+      shell: pwsh
+      run: |
+        git config user.name "alleydod-build"
+        git config user.email "alleydod-build@users.noreply.github.com"
+        $sha = git rev-parse --short HEAD
+        git switch --orphan alleydod-builds-v114
+        git rm -rf --cached . | Out-Null
+        Copy-Item out\* .
+        git add -f Alice.exe launch_alice.exe assets.zip
+        git commit -m "AlleyDOD v1.1.4 build from $sha"
+        git push -f origin alleydod-builds-v114
