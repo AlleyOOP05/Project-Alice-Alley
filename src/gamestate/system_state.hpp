@@ -738,6 +738,7 @@ struct alignas(64) state {
 	void load_scenario_data(parsers::error_handler& err, sys::year_month_day bookmark_date);   // loads all scenario files other than map data
 	void fill_unsaved_data();    // reconstructs derived values that are not directly saved after a save has been loaded
 	void on_scenario_load(); // called when the scenario file is loaded (not when saves are loaded)
+	void repush_pending_events(); // AlleyDOD OOS fix: reshow the local player's pending events and messages
 	void preload(); // clears data that will be later reconstructed from saved values
 
 	void console_log(std::string_view message);

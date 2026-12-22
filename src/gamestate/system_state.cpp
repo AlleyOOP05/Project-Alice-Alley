@@ -3252,7 +3252,32 @@ void state::preload() {
 		n.set_has_flash_point_state(false);
 		n.set_ai_is_threatened(false);
 		n.set_ai_home_port(dcon::province_id{});
+		// AlleyDOD OOS fix: values below are not loaded from a network save but carry over between days, so
+		// a long running host and a fresh client would differ. industrial_score also blends with its old value.
+		n.set_industrial_score(uint16_t(0));
+		n.set_artisan_profit(0.0f);
+		n.set_private_investment_effective_fraction(0.0f);
+		n.set_private_investment_education(0.0f);
+		n.set_private_investment_administration(0.0f);
+		n.set_marked_for_gc(false);
+		for(auto c : world.in_commodity) {
+			world.nation_set_intermediate_demand(n, c, 0.0f);
+		}
 	}
+	// AlleyDOD OOS fix: same as above, for provinces and factories
+	for(auto p : world.in_province) {
+		p.set_rgo_full_profit(0.0f);
+		p.set_subsistence_score(0.0f);
+		p.set_daily_net_migration(0.0f);
+		p.set_daily_net_immigration(0.0f);
+		for(auto c : world.in_commodity) {
+			world.province_set_rgo_actual_production_per_good(p, c, 0.0f);
+		}
+	}
+	world.for_each_factory([&](dcon::factory_id f) {
+		world.factory_set_actual_production(f, 0.0f);
+		world.factory_set_full_profit(f, 0.0f);
+	});
 	for(auto p : world.in_pop) {
 		p.set_political_reform_desire(0);
 		p.set_social_reform_desire(0);
@@ -3579,6 +3604,51 @@ void state::on_scenario_load() {
 
 }
 
+// AlleyDOD OOS fix: split out of fill_unsaved_data, only affects the local UI and sends commands
+void state::repush_pending_events() {
+	for(auto const& e : pending_n_event) {
+		if(e.n == local_player_nation) {
+			auto auto_choice = world.national_event_get_auto_choice(e.e);
+			if(auto_choice == 0)
+				auto b = new_n_event.try_push(e);
+			else
+				command::make_event_choice(*this, e, uint8_t(auto_choice - 1));
+		}
+	}
+	for(auto const& e : pending_f_n_event) {
+		if(e.n == local_player_nation) {
+			auto auto_choice = world.free_national_event_get_auto_choice(e.e);
+			if(auto_choice == 0)
+				auto b = new_f_n_event.try_push(e);
+			else
+				command::make_event_choice(*this, e, uint8_t(auto_choice - 1));
+		}
+	}
+	for(auto const& e : pending_p_event) {
+		if(world.province_get_nation_from_province_ownership(e.p) == local_player_nation) {
+			auto auto_choice = world.provincial_event_get_auto_choice(e.e);
+			if(auto_choice == 0)
+				auto b = new_p_event.try_push(e);
+			else
+				command::make_event_choice(*this, e, uint8_t(auto_choice - 1));
+		}
+	}
+	for(auto const& e : pending_f_p_event) {
+		if(world.province_get_nation_from_province_ownership(e.p) == local_player_nation) {
+			auto auto_choice = world.free_provincial_event_get_auto_choice(e.e);
+			if(auto_choice == 0)
+				auto b = new_f_p_event.try_push(e);
+			else
+				command::make_event_choice(*this, e, uint8_t(auto_choice - 1));
+		}
+	}
+	for(auto const& m : pending_messages) {
+		if(m.to == local_player_nation && m.type != diplomatic_message::type::none) {
+			auto b = new_requests.try_push(m);
+		}
+	}
+}
+
 void state::fill_unsaved_data() { // reconstructs derived values that are not directly saved after a save has been loaded
 	great_nations.reserve(int32_t(defines.great_nations_count));
 
@@ -3693,61 +3763,25 @@ void state::fill_unsaved_data() { // reconstructs derived values that are not di
 
 	if(local_player_nation) {
 		world.nation_set_is_player_controlled(local_player_nation, true);
-		// reshow pending events, messages, etc
-		for(auto const& e : pending_n_event) {
-			if(e.n == local_player_nation) {
-				auto auto_choice = world.national_event_get_auto_choice(e.e);
-				if(auto_choice == 0)
-					auto b = new_n_event.try_push(e);
-				else
-					command::make_event_choice(*this, e, uint8_t(auto_choice - 1));
-			}
-		}
-		for(auto const& e : pending_f_n_event) {
-			if(e.n == local_player_nation) {
-				auto auto_choice = world.free_national_event_get_auto_choice(e.e);
-				if(auto_choice == 0)
-					auto b = new_f_n_event.try_push(e);
-				else
-					command::make_event_choice(*this, e, uint8_t(auto_choice - 1));
-			}
-		}
-		for(auto const& e : pending_p_event) {
-			if(world.province_get_nation_from_province_ownership(e.p) == local_player_nation) {
-				auto auto_choice = world.provincial_event_get_auto_choice(e.e);
-				if(auto_choice == 0)
-					auto b = new_p_event.try_push(e);
-				else
-					command::make_event_choice(*this, e, uint8_t(auto_choice - 1));
-			}
-		}
-		for(auto const& e : pending_f_p_event) {
-			if(world.province_get_nation_from_province_ownership(e.p) == local_player_nation) {
-				auto auto_choice = world.free_provincial_event_get_auto_choice(e.e);
-				if(auto_choice == 0)
-					auto b = new_f_p_event.try_push(e);
-				else
-					command::make_event_choice(*this, e, uint8_t(auto_choice - 1));
-			}
-		}
-		for(auto const& m : pending_messages) {
-			if(m.to == local_player_nation && m.type != diplomatic_message::type::none) {
-				auto b = new_requests.try_push(m);
-			}
-		}
+		repush_pending_events(); // AlleyDOD OOS fix: moved into a function so reloads can call it afterwards
 	}
 	ui_date = current_date;
 
 	province::update_cached_values(*this);
 	nations::update_cached_values(*this);
 
+	// AlleyDOD OOS fix: used by factory employment before the daily economy update recalculates it
+	economy::update_factory_triggered_modifiers(*this);
+
 	ai::identify_focuses(*this);
 	ai::initialize_ai_tech_weights(*this);
 	ai::update_ai_general_status(*this);
 	ai::refresh_home_ports(*this);
 
+	// AlleyDOD OOS fix: don't change black flags (saved data) here, let the next tick do it on every machine (upstream 31fab6c1)
 	military_definitions.pending_blackflag_update = true;
-	military::update_blackflag_status(*this);
+	// AlleyDOD OOS fix: not saved, so make it the same on every machine
+	national_definitions.gc_pending = true;
 
 #ifndef NDEBUG
 	for(auto p : world.in_pop) {

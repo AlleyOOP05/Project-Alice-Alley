@@ -637,23 +637,33 @@ bool client_data::is_banned(sys::state& state) const {
 	}
 }
 
-// AlleyDOD MP: the host writes a fresh network save and reloads itself from it (moved out of the hot-join code)
-static void reload_host_state(sys::state& state) {
+// AlleyDOD OOS fix: the one way to load network save bytes, used by the host and by joining or resyncing clients
+void load_network_save(sys::state& state, uint8_t const* save_buffer) {
 	std::vector<dcon::nation_id> players;
 	for(const auto n : state.world.in_nation)
 		if(state.world.nation_get_is_player_controlled(n))
 			players.push_back(n);
 	dcon::nation_id old_local_player_nation = state.local_player_nation;
-	state.local_player_nation = dcon::nation_id{ };
-	network::write_network_save(state);
-	/* Then reload as if we loaded the save data */
 	state.preload();
-	with_network_decompressed_section(state.network_state.current_save_buffer.get(), [&state](uint8_t const* ptr_in, uint32_t length) {
+	with_network_decompressed_section(save_buffer, [&state](uint8_t const* ptr_in, uint32_t length) {
 		read_save_section(ptr_in, ptr_in + length, state);
 	});
+	state.local_player_nation = dcon::nation_id{ };
 	state.fill_unsaved_data();
 	for(const auto n : players)
 		state.world.nation_set_is_player_controlled(n, true);
+	state.local_player_nation = old_local_player_nation;
+}
+
+// AlleyDOD MP: the host writes a fresh network save and reloads itself from it (moved out of the hot-join code)
+static void reload_host_state(sys::state& state) {
+	dcon::nation_id old_local_player_nation = state.local_player_nation;
+	state.local_player_nation = dcon::nation_id{ };
+	network::write_network_save(state);
+	/* Then reload as if we loaded the save data */
+	load_network_save(state, state.network_state.current_save_buffer.get()); // AlleyDOD OOS fix:
+	// AlleyDOD OOS fix: advertise the checksum of the loaded state, which is what the receivers will have
+	state.network_state.current_save_checksum = state.get_save_checksum();
 	state.local_player_nation = old_local_player_nation;
 	assert(state.world.nation_get_is_player_controlled(state.local_player_nation));
 }
@@ -750,7 +760,7 @@ static void send_post_handshake_commands(sys::state& state, network::client_data
 			command::payload c;
 			memset(&c, 0, sizeof(c));
 			c.type = command::command_type::notify_start_game;
-			c.source = state.local_player_nation;
+			c.source = dcon::nation_id{ }; // AlleyDOD OOS fix: marks a start sent to this client only
 			socket_add_to_send_queue(client.send_buffer, &c, sizeof(c));
 #ifndef NDEBUG
 			state.console_log("host:send:cmd: (new->start_game)");
@@ -926,7 +936,7 @@ void full_reset_after_oos(sys::state& state) {
 			if(state.current_scene.game_in_progress) { // clears unit selections which may no longer exist
 				memset(&c, 0, sizeof(command::payload));
 				c.type = command::command_type::notify_start_game;
-				c.source = state.local_player_nation;
+				c.source = dcon::nation_id{ }; // AlleyDOD OOS fix: marks a start sent to this client only
 				socket_add_to_send_queue(client.send_buffer, &c, sizeof(c));
 			}
 			client.is_oos = false;
@@ -1103,6 +1113,9 @@ void send_and_receive_commands(sys::state& state) {
 				state.session_host_checksum = state.network_state.s_hshake.save_checksum;
 				state.game_seed = state.network_state.s_hshake.seed;
 				state.local_player_nation = state.network_state.s_hshake.assigned_nation;
+				// AlleyDOD OOS fix: drop player flags left over from an earlier session, the host sends the current ones
+				for(auto n : state.world.in_nation)
+					n.set_is_player_controlled(false);
 				state.world.nation_set_is_player_controlled(state.local_player_nation, true);
 				state.network_state.handshake = false;
 
@@ -1120,20 +1133,7 @@ void send_and_receive_commands(sys::state& state) {
 #ifndef NDEBUG
 				state.console_log("client:recv:save: len=" + std::to_string(uint32_t(state.network_state.save_data.size())));
 #endif
-				std::vector<dcon::nation_id> players;
-				for(const auto n : state.world.in_nation)
-					if(state.world.nation_get_is_player_controlled(n))
-						players.push_back(n);
-				dcon::nation_id old_local_player_nation = state.local_player_nation;
-				state.preload();
-				with_network_decompressed_section(state.network_state.save_data.data(), [&state](uint8_t const* ptr_in, uint32_t length) {
-					read_save_section(ptr_in, ptr_in + length, state);
-				});
-				state.local_player_nation = dcon::nation_id{ };
-				state.fill_unsaved_data();
-				for(const auto n : players)
-					state.world.nation_set_is_player_controlled(n, true);
-				state.local_player_nation = old_local_player_nation;
+				load_network_save(state, state.network_state.save_data.data()); // AlleyDOD OOS fix:
 				assert(state.world.nation_get_is_player_controlled(state.local_player_nation));
 #ifndef NDEBUG
 				auto save_checksum = state.get_save_checksum();

@@ -4750,12 +4750,14 @@ void execute_notify_reload(sys::state& state, dcon::nation_id source, sys::check
 	/* Then reload as if we loaded the save data */
 	state.preload();
 	sys::read_save_section(save_buffer.get(), save_buffer.get() + length, state);
+	// AlleyDOD OOS fix: same order as the host and a joining client: fill first, then player flags (upstream f01f07ab)
 	state.local_player_nation = dcon::nation_id{ };
+	state.fill_unsaved_data();
 	for(const auto n : players)
 		state.world.nation_set_is_player_controlled(n, true);
 	state.local_player_nation = old_local_player_nation;
 	assert(state.world.nation_get_is_player_controlled(state.local_player_nation));
-	state.fill_unsaved_data();
+	state.repush_pending_events();
 	assert(state.session_host_checksum.is_equal(state.get_save_checksum()));
 }
 
@@ -4769,9 +4771,13 @@ void execute_notify_start_game(sys::state& state, dcon::nation_id source) {
 	state.network_state.current_save_buffer.reset();
 	state.network_state.current_save_length = 0;
 	/* Clear AI data */
-	for(const auto n : state.world.in_nation)
-		if(state.world.nation_get_is_player_controlled(n))
-			ai::remove_ai_data(state, n);
+	// AlleyDOD OOS fix: without a source this start was sent to one machine only (hot-join, resync). This changes
+	// saved data, so it must not run there.
+	if(source) {
+		for(const auto n : state.world.in_nation)
+			if(state.world.nation_get_is_player_controlled(n))
+				ai::remove_ai_data(state, n);
+	}
 	game_scene::switch_scene(state, game_scene::scene_id::in_game_basic);
 	state.map_state.set_selected_province(dcon::province_id{});
 	state.map_state.unhandled_province_selection = true;

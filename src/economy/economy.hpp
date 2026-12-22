@@ -164,6 +164,7 @@ bool nation_has_closed_factories(sys::state& state, dcon::nation_id n);
 
 void initialize(sys::state& state);
 void regenerate_unsaved_values(sys::state& state);
+void update_factory_triggered_modifiers(sys::state& state); // AlleyDOD OOS fix:
 
 float pop_min_wage_factor(sys::state& state, dcon::nation_id n);
 float pop_farmer_min_wage(sys::state& state, dcon::nation_id n, float min_wage_factor);
