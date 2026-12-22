@@ -3942,17 +3942,23 @@ void daily_update(sys::state& state, bool initiate_buildings) {
 		auto base_price = state.world.commodity_get_cost(cid);
 		auto current_price = state.world.commodity_get_current_price(cid);
 
-		// AlleyDOD vanilla price rule (docs/rules.md): target = base x sqrt(real demand / supply);
-		// move 0.01 per day towards it; keep within 1/5x .. 5x of base price.
-		if(demand > 0.0f && supply > 0.0f) {
-			float target_price = base_price * math::sqrt(demand / supply);
-			if(target_price < current_price - 0.01f) {
-				current_price -= 0.01f;
-			} else if(target_price > current_price + 0.01f) {
-				current_price += 0.01f;
-			}
+		float market_balance = demand - supply;
+		float max_slope = math::sqrt(abs(market_balance)) + 20.f;
+
+		float oversupply_factor = std::clamp(((supply + 0.001f) / (demand + 0.001f) - 1.f), 0.f, max_slope);
+		float overdemand_factor = std::clamp(((demand + 0.001f) / (supply + 0.001f) - 1.f), 0.f, max_slope);
+
+		float speed_modifer = (overdemand_factor - oversupply_factor);
+
+		float price_speed = 0.05f * speed_modifer;
+
+		if(current_price < 1.f) {
+			price_speed *= current_price;
+		} else {
+			price_speed *= math::sqrt(current_price);
 		}
-		current_price = std::clamp(current_price, base_price * 0.2f, base_price * 5.0f);
+
+		current_price += price_speed;
 
 		state.world.commodity_set_current_price(cid, std::clamp(current_price, 0.001f, 100000.0f));
 	});
