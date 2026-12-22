@@ -2231,4 +2231,193 @@ public:
 	}
 };
 
+// AlleyDOD: classic Victoria 2 trade screen (from Alice v1.1.0, uses "country_trade")
+class classic_trade_window : public window_element_base {
+	trade_flow_window* trade_flow_win = nullptr;
+	trade_details_window* details_win = nullptr;
+	dcon::commodity_id commodity_id{1};
+
+	trade_market_activity_listbox* list_ma = nullptr;
+	trade_stockpile_listbox* list_sp = nullptr;
+	trade_common_market_listbox* list_cm = nullptr;
+	trade_government_needs_listbox* list_gn = nullptr;
+	trade_factory_needs_listbox* list_fn = nullptr;
+	trade_pop_needs_listbox* list_pn = nullptr;
+
+public:
+	void on_create(sys::state& state) noexcept override {
+		window_element_base::on_create(state);
+
+		auto btn = make_element_by_type<stockpile_buy_from_stockpile_hint>(state, state.ui_state.defs_by_name.find(state.lookup_key("alice_buy_from_stockpile"))->second.definition);
+		add_child_to_front(std::move(btn));
+
+		auto ptr = make_element_by_type<trade_flow_window>(state, state.ui_state.defs_by_name.find(state.lookup_key("trade_flow"))->second.definition);
+		trade_flow_win = ptr.get();
+		add_child_to_front(std::move(ptr));
+
+		set_visible(state, false);
+	}
+
+	std::unique_ptr<element_base> make_child(sys::state& state, std::string_view name, dcon::gui_def_id id) noexcept override {
+		if(name == "main_bg") {
+			return make_element_by_type<image_element_base>(state, id);
+		} else if(name == "bg_trade") {
+			return make_element_by_type<opaque_element_base>(state, id);
+		} else if(name == "close_button") {
+			return make_element_by_type<generic_close_button>(state, id);
+		} else if(name == "market_activity_list") {
+			auto ptr = make_element_by_type<trade_market_activity_listbox>(state, id);
+			list_ma = ptr.get();
+			return ptr;
+		} else if(name == "common_market_list") {
+			auto ptr = make_element_by_type<trade_common_market_listbox>(state, id);
+			list_cm = ptr.get();
+			return ptr;
+		} else if(name == "stockpile_list") {
+			auto ptr = make_element_by_type<trade_stockpile_listbox>(state, id);
+			list_sp = ptr.get();
+			return ptr;
+		} else if(name == "group_raw_material_goods") {
+			return make_element_by_type<trade_commodity_group_window<sys::commodity_group::raw_material_goods>>(state, id);
+		} else if(name == "group_industrial_goods") {
+			return make_element_by_type<trade_commodity_group_window<sys::commodity_group::industrial_goods>>(state, id);
+		} else if(name == "group_consumer_goods") {
+			return make_element_by_type<trade_commodity_group_window<sys::commodity_group::consumer_goods>>(state, id);
+		} else if(name == "group_military_goods") {
+			return make_element_by_type<trade_commodity_group_window<sys::commodity_group::military_goods>>(state, id);
+		} else if(name == "government_needs_list") {
+			auto ptr = make_element_by_type<trade_government_needs_listbox>(state, id);
+			list_gn = ptr.get();
+			return ptr;
+		} else if(name == "factory_needs_list") {
+			auto ptr = make_element_by_type<trade_factory_needs_listbox>(state, id);
+			list_fn = ptr.get();
+			return ptr;
+		} else if(name == "pop_needs_list") {
+			auto ptr = make_element_by_type<trade_pop_needs_listbox>(state, id);
+			list_pn = ptr.get();
+			return ptr;
+		} else if(name == "trade_details") {
+			auto ptr = make_element_by_type<trade_details_window>(state, id);
+			details_win = ptr.get();
+			return ptr;
+		} else if(name == "market_activity_sort_by_goods") {
+			return make_element_by_type<trade_sort_button<trade_sort::commodity, trade_sort_assoc::market_activity>>(state, id);
+		} else if(name == "market_activity_sort_by_activity") {
+			return make_element_by_type<trade_sort_button<trade_sort::demand_satisfaction, trade_sort_assoc::market_activity>>(state, id);
+		} else if(name == "market_activity_sort_by_cost") {
+			return make_element_by_type<trade_sort_button<trade_sort::price, trade_sort_assoc::market_activity>>(state, id);
+		} else if(name == "stockpile_sort_by_goods") {
+			return make_element_by_type<trade_sort_button<trade_sort::commodity, trade_sort_assoc::stockpile>>(state, id);
+		} else if(name == "stockpile_sort_by_value") {
+			return make_element_by_type<trade_sort_button<trade_sort::stockpile, trade_sort_assoc::stockpile>>(state, id);
+		} else if(name == "stockpile_sort_by_change") {
+			return make_element_by_type<trade_sort_button<trade_sort::stockpile_change, trade_sort_assoc::stockpile>>(state, id);
+		} else if(name == "common_market_sort_by_goods") {
+			return make_element_by_type<trade_sort_button<trade_sort::commodity, trade_sort_assoc::common_market>>(state, id);
+		} else if(name == "common_market_sort_by_produced") {
+			return make_element_by_type<trade_sort_button<trade_sort::global_market_pool, trade_sort_assoc::common_market>>(state, id);
+		} else if(name == "common_market_sort_by_diff") {
+			return make_element_by_type<trade_sort_button<trade_sort::real_demand, trade_sort_assoc::common_market>>(state, id);
+		} else if(name == "common_market_sort_by_exported") {
+			return make_element_by_type<trade_sort_button<trade_sort::domestic_market, trade_sort_assoc::common_market>>(state, id);
+		} else if(name == "needs_government_sort_by_goods") {
+			return make_element_by_type<trade_sort_button<trade_sort::commodity, trade_sort_assoc::needs_government>>(state, id);
+		} else if(name == "needs_government_sort_by_value") {
+			return make_element_by_type<trade_sort_button<trade_sort::needs, trade_sort_assoc::needs_government>>(state, id);
+		} else if(name == "needs_factories_sort_by_goods") {
+			return make_element_by_type<trade_sort_button<trade_sort::commodity, trade_sort_assoc::needs_factories>>(state, id);
+		} else if(name == "needs_factories_sort_by_value") {
+			return make_element_by_type<trade_sort_button<trade_sort::needs, trade_sort_assoc::needs_factories>>(state, id);
+		} else if(name == "needs_pops_sort_by_goods") {
+			return make_element_by_type<trade_sort_button<trade_sort::commodity, trade_sort_assoc::needs_pops>>(state, id);
+		} else if(name == "needs_pops_sort_by_value") {
+			return make_element_by_type<trade_sort_button<trade_sort::needs, trade_sort_assoc::needs_pops>>(state, id);
+		// Non-vanila
+		} else if(name == "group_industrial_and_consumer_goods") {
+			return make_element_by_type<trade_commodity_group_window<sys::commodity_group::industrial_and_consumer_goods>>(state, id);
+		} else {
+			return nullptr;
+		}
+	}
+
+	message_result get(sys::state& state, Cyto::Any& payload) noexcept override {
+		// Special message rebroadcasted by the details button from the hierarchy
+		if(payload.holds_type<dcon::commodity_id>()) {
+			payload.emplace<dcon::commodity_id>(commodity_id);
+			return message_result::consumed;
+		} else if(payload.holds_type<trade_details_open_window>()) {
+			commodity_id = any_cast<trade_details_open_window>(payload).commodity_id;
+			trade_flow_win->set_visible(state, true);
+			trade_flow_win->impl_on_update(state);
+			return message_result::consumed;
+		} else if(payload.holds_type<trade_details_select_commodity>()) {
+			commodity_id = any_cast<trade_details_select_commodity>(payload).commodity_id;
+			if(commodity_id)
+				details_win->trade_amount = state.world.nation_get_stockpile_targets(state.local_player_nation, commodity_id);
+			details_win->impl_on_update(state);
+			return message_result::consumed;
+		} else if(payload.holds_type<dcon::nation_id>()) {
+			payload.emplace<dcon::nation_id>(state.local_player_nation);
+			return message_result::consumed;
+		} else if(payload.holds_type<trade_sort_data>()) {
+			auto d = any_cast<trade_sort_data>(payload);
+			switch(d.assoc) {
+			case trade_sort_assoc::market_activity:
+				if(list_ma->sort == d.sort)
+					list_ma->sort_ascend = !list_ma->sort_ascend;
+				else
+					list_ma->sort_ascend = false;
+				list_ma->sort = d.sort;
+				list_ma->impl_on_update(state);
+				break;
+			case trade_sort_assoc::stockpile:
+				if(list_sp->sort == d.sort)
+					list_sp->sort_ascend = !list_sp->sort_ascend;
+				else
+					list_sp->sort_ascend = false;
+				list_sp->sort = d.sort;
+				list_sp->impl_on_update(state);
+				break;
+			case trade_sort_assoc::common_market:
+				if(list_cm->sort == d.sort)
+					list_cm->sort_ascend = !list_cm->sort_ascend;
+				else
+					list_cm->sort_ascend = false;
+				list_cm->sort = d.sort;
+				list_cm->impl_on_update(state);
+				break;
+			case trade_sort_assoc::needs_government:
+				if(list_gn->sort == d.sort)
+					list_gn->sort_ascend = !list_gn->sort_ascend;
+				else
+					list_gn->sort_ascend = false;
+				list_gn->sort = d.sort;
+				list_gn->impl_on_update(state);
+				break;
+			case trade_sort_assoc::needs_factories:
+				if(list_fn->sort == d.sort)
+					list_fn->sort_ascend = !list_fn->sort_ascend;
+				else
+					list_fn->sort_ascend = false;
+				list_fn->sort = d.sort;
+				list_fn->impl_on_update(state);
+				break;
+			case trade_sort_assoc::needs_pops:
+				if(list_pn->sort == d.sort)
+					list_pn->sort_ascend = !list_pn->sort_ascend;
+				else
+					list_pn->sort_ascend = false;
+				list_pn->sort = d.sort;
+				list_pn->impl_on_update(state);
+				break;
+			default:
+				break;
+			}
+			return message_result::consumed;
+		}
+		return message_result::unseen;
+	}
+};
+
 } // namespace ui

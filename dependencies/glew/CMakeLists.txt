@@ -10,7 +10,7 @@ include(FetchContent)
 FetchContent_Declare(
 	glew
 	GIT_REPOSITORY https://github.com/Perlmint/glew-cmake.git
-	GIT_TAG 72ff6b1
+	GIT_TAG 72ff6b1a5ecfc1ae6154637298882744487634b4
 	GIT_SHALLOW 1
 	GIT_PROGRESS TRUE
 )
