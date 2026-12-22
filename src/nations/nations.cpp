@@ -385,7 +385,7 @@ void update_military_scores(sys::state& state) {
 	state.world.execute_serial_over_nation([&, disarm = state.defines.disarmament_army_hit](auto n) {
 		auto recruitable = ve::to_float(state.world.nation_get_recruitable_regiments(n));
 		auto active_regs = ve::to_float(state.world.nation_get_active_regiments(n));
-		auto is_disarmed = ve::apply([&](dcon::nation_id i) { return state.world.nation_get_disarmed_until(i) < state.current_date; }, n);
+		auto is_disarmed = ve::apply([&](dcon::nation_id i) { return state.current_date < state.world.nation_get_disarmed_until(i); }, n); // AlleyDOD bugfix: was inverted (hit nations that were NOT disarmed)
 		auto disarm_factor = ve::select(is_disarmed, ve::fp_vector(disarm), ve::fp_vector(1.0f));
 		auto supply_mod = ve::max(state.world.nation_get_modifier_values(n, sys::national_mod_offsets::supply_consumption) + 1.0f, 0.1f);
 		auto avg_land_score = state.world.nation_get_averge_land_unit_score(n);
@@ -413,7 +413,7 @@ void update_rankings(sys::state& state) {
 				}
 				if(fa.get_is_civilized() != fb.get_is_civilized())
 					return fa.get_is_civilized();
-				if(bool(fa.get_overlord_as_subject().get_ruler()) != bool(fa.get_overlord_as_subject().get_ruler()))
+				if(bool(fa.get_overlord_as_subject().get_ruler()) != bool(fb.get_overlord_as_subject().get_ruler())) // AlleyDOD bugfix: compared a with a
 					return !bool(fa.get_overlord_as_subject().get_ruler());
 				auto a_score = fa.get_military_score() + fa.get_industrial_score() + prestige_score(state, a);
 				auto b_score = fb.get_military_score() + fb.get_industrial_score() + prestige_score(state, b);
@@ -447,7 +447,7 @@ void update_ui_rankings(sys::state& state) {
 					return true;
 				if(!fa.get_is_civilized() && fb.get_is_civilized())
 					return false;
-				if(bool(fa.get_overlord_as_subject()) && !bool(fa.get_overlord_as_subject()))
+				if(bool(fa.get_overlord_as_subject()) && !bool(fb.get_overlord_as_subject())) // AlleyDOD bugfix: compared a with a
 					return false;
 				if(!bool(fa.get_overlord_as_subject()) && bool(fa.get_overlord_as_subject()))
 					return true;
@@ -465,7 +465,7 @@ void update_ui_rankings(sys::state& state) {
 					return true;
 				if(!fa.get_is_civilized() && fb.get_is_civilized())
 					return false;
-				if(bool(fa.get_overlord_as_subject()) && !bool(fa.get_overlord_as_subject()))
+				if(bool(fa.get_overlord_as_subject()) && !bool(fb.get_overlord_as_subject())) // AlleyDOD bugfix: compared a with a
 					return false;
 				if(!bool(fa.get_overlord_as_subject()) && bool(fa.get_overlord_as_subject()))
 					return true;
@@ -483,7 +483,7 @@ void update_ui_rankings(sys::state& state) {
 					return true;
 				if(!fa.get_is_civilized() && fb.get_is_civilized())
 					return false;
-				if(bool(fa.get_overlord_as_subject()) && !bool(fa.get_overlord_as_subject()))
+				if(bool(fa.get_overlord_as_subject()) && !bool(fb.get_overlord_as_subject())) // AlleyDOD bugfix: compared a with a
 					return false;
 				if(!bool(fa.get_overlord_as_subject()) && bool(fa.get_overlord_as_subject()))
 					return true;

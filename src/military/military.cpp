@@ -5072,8 +5072,9 @@ float relative_attrition_amount(sys::state& state, dcon::army_id a, dcon::provin
 		}
 	}
 
-	auto value = std::clamp(total_army_weight * attrition_mod - (supply_limit + prov_attrition_mod + greatest_hostile_fort), 0.0f, state.world.province_get_modifier_values(prov, sys::provincial_mod_offsets::max_attrition))
-		+ state.world.province_get_siege_progress(prov) > 0.f ? state.defines.siege_attrition : 0.0f;
+	// AlleyDOD bugfix: operator precedence made this ignore stack size; province modifier and hostile fort add attrition (rules.md)
+	auto value = std::clamp(total_army_weight * attrition_mod - supply_limit + prov_attrition_mod + greatest_hostile_fort, 0.0f, state.world.province_get_modifier_values(prov, sys::provincial_mod_offsets::max_attrition))
+		+ (state.world.province_get_siege_progress(prov) > 0.f ? state.defines.siege_attrition : 0.0f);
 	return value * 0.01f;
 }
 float attrition_amount(sys::state& state, dcon::navy_id a) {
@@ -5130,8 +5131,9 @@ void apply_attrition(sys::state& state) {
 				*/
 
 				float attrition_value =
-					std::clamp(total_army_weight * attrition_mod - (supply_limit + prov_attrition_mod + greatest_hostile_fort), 0.0f, state.world.province_get_modifier_values(prov, sys::provincial_mod_offsets::max_attrition))
-					+ state.world.province_get_siege_progress(prov) > 0.f ? state.defines.siege_attrition : 0.0f;
+					// AlleyDOD bugfix: operator precedence made this ignore stack size; province modifier and hostile fort add attrition (rules.md)
+					std::clamp(total_army_weight * attrition_mod - supply_limit + prov_attrition_mod + greatest_hostile_fort, 0.0f, state.world.province_get_modifier_values(prov, sys::provincial_mod_offsets::max_attrition))
+					+ (state.world.province_get_siege_progress(prov) > 0.f ? state.defines.siege_attrition : 0.0f);
 
 				for(auto rg : ar.get_army().get_army_membership()) {
 					rg.get_regiment().get_pending_damage() += attrition_value * 0.01f;

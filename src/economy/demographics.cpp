@@ -1534,8 +1534,8 @@ void update_type_changes(sys::state& state, uint32_t offset, uint32_t divisions,
 							weights[target_type] = 0.0f; //don't promote to the same type
 						} else if(!is_state_capital && state.world.pop_type_get_state_capital_only(target_type)) {
 							weights[target_type] = 0.0f; //don't promote if the pop is not in the state capital
-						} else if((promoting && state.world.pop_type_get_strata(promoted_type) >= strata) //if the selected type is higher strata
-							|| (!promoting && state.world.pop_type_get_strata(promoted_type) <= strata) ) {   //if the selected type is lower strata
+						} else if((promoting && state.world.pop_type_get_strata(target_type) >= strata) // AlleyDOD bugfix: test the candidate type (was promoted_type); if the selected type is higher strata
+							|| (!promoting && state.world.pop_type_get_strata(target_type) <= strata) ) {   // if the selected type is lower strata
 
 							weights[target_type] = 0.0f;
 
