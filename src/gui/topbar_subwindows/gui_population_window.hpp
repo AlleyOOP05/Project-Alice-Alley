@@ -20,6 +20,8 @@ void describe_mil(sys::state& state, text::columnar_layout& contents, dcon::pop_
 void describe_lit(sys::state& state, text::columnar_layout& contents, dcon::pop_id ids);
 void describe_growth(sys::state& state, text::columnar_layout& contents, dcon::pop_id ids);
 void describe_assimilation(sys::state& state, text::columnar_layout& contents, dcon::pop_id ids);
+void describe_promotion(sys::state& state, text::columnar_layout& contents, dcon::pop_id ids);
+void describe_demotion(sys::state& state, text::columnar_layout& contents, dcon::pop_id ids);
 }
 
 namespace ui {
@@ -32,6 +34,8 @@ using alice_ui::describe_mil;
 using alice_ui::describe_lit;
 using alice_ui::describe_growth;
 using alice_ui::describe_assimilation;
+using alice_ui::describe_promotion;
+using alice_ui::describe_demotion;
 
 // AlleyDOD build: classic Victoria 2 population screen re-enabled
 
@@ -1698,7 +1702,7 @@ public:
 	}
 
 	void update_tooltip(sys::state& state, int32_t x, int32_t y, text::columnar_layout& contents) noexcept override {
-		describe_promotion_demotion(state, contents, retrieve<dcon::pop_id>(state, parent));
+		describe_promotion(state, contents, retrieve<dcon::pop_id>(state, parent));
 	}
 };
 class pop_details_demotion_value : public simple_text_element_base {
@@ -1713,7 +1717,7 @@ public:
 	}
 
 	void update_tooltip(sys::state& state, int32_t x, int32_t y, text::columnar_layout& contents) noexcept override {
-		describe_promotion_demotion(state, contents, retrieve<dcon::pop_id>(state, parent));
+		describe_demotion(state, contents, retrieve<dcon::pop_id>(state, parent));
 	}
 };
 class pop_details_promotion_label : public simple_text_element_base {
@@ -1723,7 +1727,7 @@ public:
 	}
 
 	void update_tooltip(sys::state& state, int32_t x, int32_t y, text::columnar_layout& contents) noexcept override {
-		describe_promotion_demotion(state, contents, retrieve<dcon::pop_id>(state, parent));
+		describe_promotion(state, contents, retrieve<dcon::pop_id>(state, parent));
 	}
 };
 
