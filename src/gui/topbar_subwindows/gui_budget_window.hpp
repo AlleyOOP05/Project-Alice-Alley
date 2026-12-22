@@ -311,6 +311,7 @@ enum class budget_slider_target : uint8_t {
 	social,
 	military,
 	tariffs,
+	tariffs_export, // AlleyDOD
 	domestic_investment,
 	raw,
 	//
@@ -562,7 +563,8 @@ public:
 			new_settings.upper_limit = std::clamp(max_spend, 0, 100);
 			change_settings(state, new_settings);
 		} break;
-		case budget_slider_target::tariffs: {
+		case budget_slider_target::tariffs:
+		case budget_slider_target::tariffs_export: { // AlleyDOD: same limits for export
 			auto min_tariff = int32_t(
 					100.0f * state.world.nation_get_modifier_values(state.local_player_nation, sys::national_mod_offsets::min_tariff));
 			auto max_tariff = int32_t(
@@ -678,6 +680,9 @@ private:
 			break;
 		case budget_slider_target::tariffs:
 			budget_settings.tariffs_import = new_val; // AlleyDOD: Vic 2 tariff = import tariff
+			break;
+		case budget_slider_target::tariffs_export:
+			budget_settings.tariffs_export = new_val; // AlleyDOD
 			break;
 		case budget_slider_target::domestic_investment:
 			budget_settings.domestic_investment = new_val;
@@ -1078,6 +1083,25 @@ class budget_tariff_slider : public budget_slider<budget_slider_target::tariffs,
 	}
 };
 
+// AlleyDOD: export tariff slider
+class budget_export_tariff_slider : public budget_slider<budget_slider_target::tariffs_export, slider_scaling::linear, slider_update_type::autoscalerupdate> {
+	int32_t get_true_value(sys::state& state) noexcept override {
+		return int32_t(state.world.nation_get_tariffs_export(state.local_player_nation));
+	}
+	tooltip_behavior has_tooltip(sys::state& state) noexcept override {
+		return tooltip_behavior::variable_tooltip;
+	}
+	void update_tooltip(sys::state& state, int32_t x, int32_t y, text::columnar_layout& contents) noexcept override {
+		auto n = retrieve<dcon::nation_id>(state, parent);
+		auto box = text::open_layout_box(contents, 0);
+		text::localised_single_sub_box(state, contents, box, "alice_budget_setting_percent", text::variable_type::perc, text::int_percentage{ state.world.nation_get_tariffs_export(n) });
+		text::close_layout_box(contents, box);
+		active_modifiers_description(state, contents, n, 0, sys::national_mod_offsets::tariff_efficiency_modifier, true);
+		active_modifiers_description(state, contents, n, 0, sys::national_mod_offsets::min_tariff, true);
+		active_modifiers_description(state, contents, n, 0, sys::national_mod_offsets::max_tariff, true);
+	}
+};
+
 class budget_scaled_monetary_value_text : public color_text_element {
 private:
 	std::array<float, size_t(budget_slider_target::target_count)> values;
@@ -1161,6 +1185,7 @@ public:
 						text::localised_single_sub_box(state, contents, box, "alice_budget_scaled_3", text::variable_type::value, text::fp_currency{ v });
 						break;
 					case budget_slider_target::tariffs:
+					case budget_slider_target::tariffs_export:
 						text::localised_single_sub_box(state, contents, box, "alice_budget_scaled_4", text::variable_type::value, text::fp_currency{ v });
 						break;
 					case budget_slider_target::gold_income:
@@ -1281,7 +1306,14 @@ public:
 class budget_tariff_income_text : public budget_scaled_monetary_value_text {
 public:
 	void put_values(sys::state& state, std::array<float, size_t(budget_slider_target::target_count)>& vals) noexcept override {
-		vals[uint8_t(budget_slider_target::tariffs)] = (economy::estimate_tariff_import_income(state, state.local_player_nation) + economy::estimate_tariff_export_income(state, state.local_player_nation));
+		vals[uint8_t(budget_slider_target::tariffs)] = economy::estimate_tariff_import_income(state, state.local_player_nation);
+	}
+};
+// AlleyDOD: export tariff income
+class budget_export_tariff_income_text : public budget_scaled_monetary_value_text {
+public:
+	void put_values(sys::state& state, std::array<float, size_t(budget_slider_target::target_count)>& vals) noexcept override {
+		vals[uint8_t(budget_slider_target::tariffs_export)] = economy::estimate_tariff_export_income(state, state.local_player_nation);
 	}
 };
 
@@ -1370,7 +1402,8 @@ public:
 		// balance
 		vals[uint8_t(budget_slider_target::diplomatic_interest)] = economy::estimate_diplomatic_balance(state, state.local_player_nation);
 		vals[uint8_t(budget_slider_target::interest)] = -economy::interest_payment(state, state.local_player_nation);
-		vals[uint8_t(budget_slider_target::tariffs)] = (economy::estimate_tariff_import_income(state, state.local_player_nation) + economy::estimate_tariff_export_income(state, state.local_player_nation));
+		vals[uint8_t(budget_slider_target::tariffs)] = economy::estimate_tariff_import_income(state, state.local_player_nation);
+		vals[uint8_t(budget_slider_target::tariffs_export)] = economy::estimate_tariff_export_income(state, state.local_player_nation);
 	}
 };
 
@@ -1659,6 +1692,26 @@ public:
 	}
 };
 
+// AlleyDOD
+class budget_export_tariff_percentage_text : public simple_text_element_base {
+public:
+	message_result set(sys::state& state, Cyto::Any& payload) noexcept override {
+		if(payload.holds_type<budget_slider_signal>()) {
+			auto sig = any_cast<budget_slider_signal>(payload);
+			if(sig.target == budget_slider_target::tariffs_export) {
+				set_text(state, text::format_percentage(sig.amount));
+			}
+			return message_result::consumed;
+		}
+		return message_result::unseen;
+	}
+
+	void on_update(sys::state& state) noexcept override {
+		auto nation_id = retrieve<dcon::nation_id>(state, parent);
+		set_text(state, text::format_percentage(float(state.world.nation_get_tariffs_export(nation_id)) / 100.0f));
+	}
+};
+
 class debt_piechart : public piechart<dcon::nation_id> {
 public:
 	void on_update(sys::state& state) noexcept override {
@@ -1841,12 +1894,27 @@ public:
 
 class budget_window : public window_element_base {
 private:
+	dcon::gui_def_id alleydod_tariff_slider_id{};
+	dcon::gui_def_id alleydod_tariff_percent_id{};
 	budget_take_loan_window* budget_take_loan_win = nullptr;
 	budget_repay_loan_window* budget_repay_loan_win = nullptr;
 
 public:
 	void on_create(sys::state& state) noexcept override {
 		window_element_base::on_create(state);
+
+		// AlleyDOD: export tariff slider and percentage, one row below the import tariff (in the old diplomatic balance row)
+		if(alleydod_tariff_slider_id) {
+			auto sl = make_element_by_type<budget_export_tariff_slider>(state, alleydod_tariff_slider_id);
+			sl->base_data.position.y += int16_t(44);
+			add_child_to_front(std::move(sl));
+		}
+		if(alleydod_tariff_percent_id) {
+			auto pc = make_element_by_type<budget_export_tariff_percentage_text>(state, alleydod_tariff_percent_id);
+			pc->base_data.position.x += int16_t(10);
+			pc->base_data.position.y += int16_t(44);
+			add_child_to_front(std::move(pc));
+		}
 
 		auto win1337 = make_element_by_type<budget_take_loan_window>(state, state.ui_state.defs_by_name.find(state.lookup_key("take_loan_window"))->second.definition);
 		budget_take_loan_win = win1337.get();
@@ -1903,7 +1971,16 @@ public:
 			return make_element_by_type<invisible_element>(state, id);
 		} else if(name == "close_button") {
 			return make_element_by_type<generic_close_button>(state, id);
+		} else if(name == "tariffs") {
+			auto ptr = make_element_by_type<simple_text_element_base>(state, id);
+			ptr->set_text(state, "Import Tariffs"); // AlleyDOD
+			return ptr;
+		} else if(name == "diplomatic_desc") {
+			auto ptr = make_element_by_type<simple_text_element_base>(state, id);
+			ptr->set_text(state, "Export Tariffs"); // AlleyDOD: diplomatic balance moved to the projected balance tooltip
+			return ptr;
 		} else if(name == "tariffs_percent") {
+			alleydod_tariff_percent_id = id;
 			auto ptr = make_element_by_type<budget_tariff_percentage_text>(state, id);
 			ptr->base_data.position.x += int16_t(10); //nudge
 			return ptr;
@@ -1988,7 +2065,7 @@ public:
 		} else if(name == "ind_sub_val") {
 			return make_element_by_type<nation_subsidy_spending_text>(state, id);
 		} else if(name == "diplomatic_balance") {
-			return make_element_by_type<nation_diplomatic_balance_text>(state, id);
+			return make_element_by_type<budget_export_tariff_income_text>(state, id); // AlleyDOD
 		} else if(name == "total_inc") {
 			return make_element_by_type<budget_income_projection_text>(state, id);
 		} else if(name == "total_exp") {
@@ -2018,6 +2095,7 @@ public:
 		} else if(name == "exp_3_slider") {
 			return make_element_by_type<budget_military_spending_slider>(state, id);
 		} else if(name == "tariff_slider") {
+			alleydod_tariff_slider_id = id;
 			return make_element_by_type<budget_tariff_slider>(state, id);
 		} else if(name == "take_loan") {
 			return make_element_by_type<budget_take_loan_button>(state, id);
